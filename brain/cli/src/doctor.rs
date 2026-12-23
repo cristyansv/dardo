@@ -52,7 +52,11 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
     let facts = runtime::run(async {
         let http = Http::new();
         let accounts = accounts::check(&config).await;
-        name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        // As the program for a terminal does there, which asks before anybody
+        // sees the screen.
+        if !cfg!(target_os = "macos") {
+            name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        }
         keep_to_the_named(&mut config);
         if let Some(spec) = who_listens(&config) {
             config.stt = spec.into();

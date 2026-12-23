@@ -111,14 +111,25 @@ impl Settings {
         })
     }
 
-    /// What a brain can start with. Its notes are for the user.
+    /// What a brain can start with. Claude Code thinks for whoever names no
+    /// model, whatever keys are there. Its notes are for the user.
     pub fn settle(self, env: Env) -> Result<Config, ConfigError> {
+        self.load(env).map(settled)
+    }
+
+    /// The same for a program that says who gets to see the screen, and asks
+    /// before anybody does: there the first model that works will do.
+    pub fn settle_on_what_works(self, env: Env) -> Result<Config, ConfigError> {
         let mut config = self.load(env)?;
         look_for_a_model(&mut config).map_err(|why| ConfigError::new(why.to_string()))?;
-        keep_to_the_named(&mut config);
-        leave_out(&mut config);
-        Ok(config)
+        Ok(settled(config))
     }
+}
+
+fn settled(mut config: Config) -> Config {
+    keep_to_the_named(&mut config);
+    leave_out(&mut config);
+    config
 }
 
 /// Before anything runs, and so on a runtime of its own.
@@ -154,13 +165,21 @@ pub(crate) async fn name_a_model(config: &mut Config, http: &Http, plans: impl F
 mod tests {
     use super::*;
 
-    fn settle(line: &str, vars: &[(&str, &str)]) -> Config {
-        let home = tempfile::tempdir().unwrap();
-        let home = ("HOME", home.path().to_str().unwrap());
-        let vars = vars.iter().chain([&home]).map(|(k, v)| (k.to_string(), v.to_string()));
+    /// What was typed, on a computer with these variables and nothing else.
+    fn typed(line: &str, vars: &[(&str, &str)]) -> (Settings, Env) {
+        let nothing = [
+            ("HOME", "/nowhere"),
+            ("FREEFALL_CLAUDE_BIN", "/nowhere"),
+            ("FREEFALL_CODEX_BIN", "/nowhere"),
+        ];
+        let vars = nothing.iter().chain(vars).map(|(k, v)| (k.to_string(), v.to_string()));
         let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-        let settings = Given::read(&args, &[], &[]).unwrap().settings();
-        settings.settle(vars.collect()).unwrap()
+        (Given::read(&args, &[], &[]).unwrap().settings(), vars.collect())
+    }
+
+    fn settle(line: &str, vars: &[(&str, &str)]) -> Config {
+        let (settings, env) = typed(line, vars);
+        settings.settle(env).unwrap()
     }
 
     #[test]
@@ -184,19 +203,29 @@ mod tests {
         assert!(named.notes.is_empty(), "{:?}", named.notes);
     }
 
+    /// It may be there for another program, and its company would get the screen.
     #[test]
-    fn who_names_no_model_gets_the_first_that_works() {
-        let key = [
-            ("ANTHROPIC_API_KEY", "k"),
-            ("OPENAI_API_KEY", "k"),
-            ("FREEFALL_LIVE_PROVIDER", "off"),
-        ];
-        let config = settle("--decider local --stt off", &key);
+    fn a_key_alone_picks_no_model() {
+        let keys = [("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")];
+        let config = settle("--decider local", &keys);
+        assert_eq!(config.provider, "claude-code:claude-sonnet-5-6");
+        assert_eq!(config.live_provider, config.provider);
+        assert!(config.notes.is_empty(), "{:?}", config.notes);
+        let named = settle("--provider anthropic:m --decider local", &keys);
+        assert_eq!(named.provider, "anthropic:m");
+    }
+
+    #[test]
+    fn where_the_user_is_asked_the_first_model_that_works_will_do() {
+        let first = |line| {
+            let (settings, env) = typed(line, &[("OPENAI_API_KEY", "k"), ("FREEFALL_LIVE_PROVIDER", "off")]);
+            settings.settle_on_what_works(env).unwrap()
+        };
+        let config = first("--decider local");
         assert_eq!(config.provider, "openai:gpt-6-luna");
         let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";
-        assert_eq!(config.notes[..1], [note]);
-        let named = settle("--provider anthropic:m --decider local --stt off", &key);
-        assert_eq!((&named.provider[..], named.notes.len()), ("anthropic:m", 0));
+        assert_eq!(config.notes, [note]);
+        assert_eq!(first("--provider anthropic:m --decider local").provider, "anthropic:m");
     }
 
     #[test]

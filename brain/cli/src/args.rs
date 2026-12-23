@@ -20,8 +20,8 @@ usage: freefall <command> [options]
 
 Settings come from ~/.config/freefall/config.toml, ./freefall.toml, FREEFALL_* and these options:
   --config FILE  --provider SPEC  --decider SPEC  --stt SPEC  --stt-language CODE  --runs-dir FOLDER
-A SPEC is vendor:model, such as claude-code:claude-sonnet-5-6. Whoever names no
-provider gets the first that works: a key, the plan of a CLI signed in here, Ollama.";
+A SPEC is vendor:model, such as claude-code:claude-sonnet-5-6, which thinks for
+whoever names no provider. A key counts only for a service that you name.";
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
