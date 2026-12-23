@@ -4,6 +4,7 @@
 mod act;
 mod answer;
 mod apps;
+mod aside;
 mod draft;
 mod element;
 mod menu;
@@ -24,6 +25,7 @@ use dardo_system::{Desk, Handle, OwnWindows, Process};
 use crate::brake::Ticket;
 use crate::echo::Echo;
 use crate::field::Selection;
+use crate::frames::Frames;
 use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::pace::Pace;
 use crate::plan::{Held, Route, To};
@@ -44,6 +46,7 @@ pub struct Runner {
     own: OwnWindows,
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
+    frames: Box<dyn Frames>,
     held: Held,
     /// For as long as a button is down.
     pace: Option<Pace>,
@@ -55,6 +58,8 @@ pub struct Runner {
     field: Option<Handle>,
     /// For the next line only.
     selection: Option<Selection>,
+    /// A window of Dardo itself did, for this line.
+    stepped_aside: bool,
     /// When a line last moved a page.
     scrolled: Option<Instant>,
     echo: Echo,
@@ -63,17 +68,25 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(desk: Arc<dyn Desk>, own: OwnWindows, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
+    pub fn new(
+        desk: Arc<dyn Desk>,
+        own: OwnWindows,
+        poster: Box<dyn Poster>,
+        workspace: Box<dyn Workspace>,
+        frames: Box<dyn Frames>,
+    ) -> Runner {
         Runner {
             desk,
             own,
             poster,
             workspace,
+            frames,
             held: Held::default(),
             pace: None,
             app: None,
             field: None,
             selection: None,
+            stepped_aside: false,
             scrolled: None,
             echo: Echo::default(),
             sent: None,
@@ -99,18 +112,20 @@ impl Runner {
             // It went there itself, and a tab in it can take the caret on.
             self.field = None;
         }
+        let stepped_aside = std::mem::take(&mut self.stepped_aside);
         if done.is_err() {
             self.let_go();
         }
         if done.is_ok() && matches!(order, Order::Act(Action::Scroll { .. })) {
             self.scrolled = Some(Instant::now());
         }
-        done.map(|done| match menu {
-            Some(menu) if self.has_closed(&menu, ticket) => Done {
-                at: Instant::now(),
-                ..done
+        done.map(|done| Done {
+            at: match menu {
+                Some(menu) if self.has_closed(&menu, ticket) => Instant::now(),
+                _ => done.at,
             },
-            _ => done,
+            stepped_aside,
+            ..done
         })
     }
 

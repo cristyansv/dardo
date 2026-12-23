@@ -101,14 +101,30 @@ const STEP: Duration = Duration::from_millis(12);
 
 const STEPS: u32 = 8;
 
+/// How far a drag has gone after each of its first steps, in points. An app that
+/// moves its tabs takes the one that the pointer is on when it first moves, not
+/// the one that the button went down on: a step across a wide window is on the
+/// next one already.
+const LIFTS: [f64; 2] = [4.0, 12.0];
+
 /// The most a text event carries, in UTF-16 units.
 const CHUNK: usize = 20;
 
 /// With the button down. One single step would be no drag for many apps.
 fn way(button: Button, from: Point, to: Point) -> impl Iterator<Item = Input> {
-    (1..=STEPS).flat_map(move |step| {
-        let at = from.toward(to, f64::from(step) / f64::from(STEPS));
-        [Input::Drag(button, at), Input::Rest(STEP), Input::Taken]
+    let far = from.distance(to);
+    let step = 1.0 / f64::from(STEPS);
+    let lifts = LIFTS
+        .map(|lift| lift / far)
+        .into_iter()
+        .filter(move |share| *share < step);
+    let shares = lifts.chain((1..=STEPS).map(move |nth| f64::from(nth) * step));
+    shares.flat_map(move |share| {
+        [
+            Input::Drag(button, from.toward(to, share)),
+            Input::Rest(STEP),
+            Input::Taken,
+        ]
     })
 }
 
@@ -337,6 +353,28 @@ mod tests {
         ];
         assert_eq!(inputs[inputs.len() - 4..], end, "it has seen the end before it goes up");
         assert_eq!(inputs.len(), 4 + 3 * 8 + 1);
+    }
+
+    /// A tab, across a window with seven of them.
+    #[test]
+    fn a_drag_takes_along_what_the_button_went_down_on() {
+        let (tab, last) = (Point::new(412.5, 75.0), Point::new(1800.0, 75.0));
+        let drag = Action::Drag { from: tab, to: last };
+        let places: Vec<f64> = inputs(&plan(&drag, &Held::default(), HERE))
+            .iter()
+            .filter_map(|input| match input {
+                Input::Drag(_, at) => Some(at.x - tab.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(places[..2], LIFTS, "slowly at first");
+        assert_eq!(places.len(), LIFTS.len() + STEPS as usize);
+        assert!(places.is_sorted(), "{places:?}");
+        assert_eq!(places.last(), Some(&(last.x - tab.x)));
+        // One that stays near is slow all the way.
+        let near = Point::new(tab.x, tab.y + 60.0);
+        assert_eq!(way(Button::Left, tab, near).count(), 3 * (1 + STEPS as usize));
+        assert_eq!(way(Button::Left, tab, tab).count(), 3 * STEPS as usize);
     }
 
     #[test]

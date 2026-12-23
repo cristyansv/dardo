@@ -1,3 +1,4 @@
+mod aside;
 mod tab;
 
 use std::collections::VecDeque;
@@ -18,7 +19,7 @@ use crate::order::{Action, Target, Use};
 use crate::pages::testing::page;
 use crate::places::Place;
 use crate::plan::Input;
-use crate::testing::{FakePoster, FakeWorkspace};
+use crate::testing::{FakeFrames, FakePoster, FakeWorkspace};
 use crate::workspace::{Opened, Opening};
 
 /// Its window is at 100, 100 and of 400 x 300.
@@ -37,6 +38,7 @@ struct World {
     own: OwnWindows,
     sent: FakePoster,
     mac: FakeWorkspace,
+    frames: FakeFrames,
     runner: Runner,
     brake: Brake,
 }
@@ -48,13 +50,20 @@ fn world() -> World {
     desk.open_app(NOTES, "Notes", "org.example.notes");
     desk.open_window(1, NOTES, Rect::new(100.0, 100.0, 400.0, 300.0));
     let own = OwnWindows::default();
-    let (sent, mac) = (FakePoster::default(), FakeWorkspace::default());
-    let runner = Runner::new(desk.clone(), own.clone(), Box::new(sent.clone()), Box::new(mac.clone()));
+    let (sent, mac, frames) = (FakePoster::default(), FakeWorkspace::default(), FakeFrames::default());
+    let runner = Runner::new(
+        desk.clone(),
+        own.clone(),
+        Box::new(sent.clone()),
+        Box::new(mac.clone()),
+        Box::new(frames.clone()),
+    );
     World {
         desk,
         own,
         sent,
         mac,
+        frames,
         runner,
         brake: Brake::default(),
     }
@@ -107,6 +116,10 @@ impl World {
         self.mac.opens_in(CHAT, "Chat");
     }
 
+    fn front(&self) -> Option<i32> {
+        self.desk.front().map(|app| app.pid)
+    }
+
     /// Where a scroll went, and how far down. By the picture alone it would be
     /// 500 points.
     fn scroll(&mut self, at: Point, reach: Reach, scope: &Scope) -> (Point, i32) {
@@ -148,7 +161,11 @@ fn code(done: Result<Done, Refusal>) -> Result<Done, &'static str> {
 }
 
 fn everywhere(mode: Mode) -> Scope {
-    Scope { mode, app: None }
+    Scope {
+        mode,
+        app: None,
+        sees_itself: false,
+    }
 }
 
 /// Notes, and nothing else.
@@ -157,7 +174,10 @@ fn only_notes(mode: Mode) -> Scope {
         name: "Notes".into(),
         shared: None,
     });
-    Scope { mode, app }
+    Scope {
+        app,
+        ..everywhere(mode)
+    }
 }
 
 fn click(at: Point) -> Action {
@@ -1125,8 +1145,8 @@ fn a_drag_waits_for_an_app_that_is_busy() {
     assert!(world.act(Action::Drag { from, to }, &everywhere(Mode::Drive)).is_ok());
     meanwhile.join().unwrap();
     let sent = world.sent.sent();
-    assert_eq!(sent.len(), 8 + 1);
-    assert_eq!(sent[7].0, Input::Drag(Button::Left, to));
+    assert_eq!(sent.len(), 10 + 1);
+    assert_eq!(sent[9].0, Input::Drag(Button::Left, to));
 }
 
 #[test]

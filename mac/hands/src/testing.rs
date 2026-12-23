@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use dardo_lines::keys::Key;
 
+use crate::frames::{Focus, Frames};
 use crate::order::Refusal;
 use crate::places::Place;
 use crate::plan::{Event, Input, To};
@@ -185,5 +186,53 @@ impl Workspace for FakeWorkspace {
     fn copy(&self, png: &[u8]) -> bool {
         self.inside().copied.push(png.to_vec());
         true
+    }
+}
+
+/// Dardo's own windows. They are where a test puts them on its desk. All its
+/// clones are the same one.
+#[derive(Clone, Default)]
+pub struct FakeFrames(Arc<Mutex<Ours>>);
+
+#[derive(Default)]
+struct Ours {
+    focus: Option<Focus>,
+    /// What happens on the desk when they step aside.
+    then: Option<Box<dyn FnMut() + Send>>,
+    stepped: usize,
+}
+
+impl FakeFrames {
+    fn ours(&self) -> MutexGuard<'_, Ours> {
+        self.0.lock().unwrap()
+    }
+
+    /// What of them has the keys. By default nothing.
+    pub fn have(&self, focus: Focus) {
+        self.ours().focus = Some(focus);
+    }
+
+    pub fn then(&self, then: impl FnMut() + Send + 'static) {
+        self.ours().then = Some(Box::new(then));
+    }
+
+    /// How often they were told to step aside, since the last time somebody
+    /// asked.
+    pub fn stepped(&self) -> usize {
+        std::mem::take(&mut self.ours().stepped)
+    }
+}
+
+impl Frames for FakeFrames {
+    fn focus(&self) -> Focus {
+        self.ours().focus.unwrap_or(Focus::Nothing)
+    }
+
+    fn step_aside(&self) {
+        let mut ours = self.ours();
+        ours.stepped += 1;
+        if let Some(then) = &mut ours.then {
+            then();
+        }
     }
 }

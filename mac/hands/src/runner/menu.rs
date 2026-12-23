@@ -86,7 +86,7 @@ mod tests {
     use dardo_system::{OwnWindows, Point, Rect};
 
     use super::*;
-    use crate::testing::{FakePoster, FakeWorkspace};
+    use crate::testing::{FakeFrames, FakePoster, FakeWorkspace};
 
     const CENTER: i32 = 20;
     const AREA: Rect = Rect::new(100.0, 100.0, 200.0, 200.0);
@@ -103,6 +103,7 @@ mod tests {
             OwnWindows::default(),
             Box::new(FakePoster::default()),
             Box::new(FakeWorkspace::default()),
+            Box::new(FakeFrames::default()),
         );
         let click = Action::Click {
             at: Point::new(150.0, 150.0),
@@ -112,6 +113,7 @@ mod tests {
         let scope = Scope {
             mode: Mode::Drive,
             app: None,
+            sees_itself: false,
         };
         runner.menu_of(&Order::Act(click), &scope).is_some()
     }

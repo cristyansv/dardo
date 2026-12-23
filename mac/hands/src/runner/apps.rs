@@ -1,9 +1,12 @@
 //! The app that a line is for.
 
-use dardo_system::{Point, Process};
+use dardo_protocol::NotDone;
+use dardo_system::{App, Point, Process};
 
 use super::Runner;
-use crate::order::Target;
+use crate::order::{Refusal, Target};
+use crate::places::Place;
+use crate::workspace::Opening;
 
 impl Runner {
     pub(super) fn process_of(&self, app: &Target) -> Option<Process> {
@@ -25,6 +28,13 @@ impl Runner {
             self.desk.process(front.pid)
         };
         there.or_else(last).or_else(front)
+    }
+
+    /// One that runs comes to the front, as with a click on it in the Dock. That
+    /// it is there is seen before the Mac says so.
+    pub(super) fn call_forward(&self, app: &App) -> Result<(), Refusal> {
+        let path = app.path.clone().ok_or_else(|| Refusal::new(NotDone::OpenFailed))?;
+        self.workspace.open(&Opening::Place(Place::App(path)), true).map(drop)
     }
 
     pub(super) fn is_running(&self, app: Process) -> bool {

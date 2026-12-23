@@ -79,7 +79,13 @@ impl Runner {
             self.unseen.add(id, marks);
         }
         self.follow_mouse(&cmd, &planned);
-        let how = if would_ask { How::WouldAsk } else { How::Ran };
+        let how = if would_ask {
+            How::WouldAsk
+        } else if ran.stepped_aside {
+            How::MadeWay
+        } else {
+            How::Ran
+        };
         self.ended_on(&cmd, on, how, Some(ran.posted));
         self.parts.hands.clocks(id, &marks);
         self.update_clocks();

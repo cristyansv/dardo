@@ -11,6 +11,7 @@ mod chords;
 mod echo;
 mod field;
 mod find;
+mod frames;
 pub mod keys;
 mod layout;
 mod order;
@@ -35,6 +36,7 @@ mod workspace;
 
 pub use brake::Brake;
 pub use find::unchanged;
+pub use frames::{Focus, Frames, MacFrames};
 pub use layout::{Following, Layout};
 pub use order::{Action, Done, Order, Refusal, Scope, Target, Use};
 pub use places::{Place, installed_apps};

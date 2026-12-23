@@ -41,11 +41,16 @@ impl Runner {
         if scope.mode == Mode::Background && !is_for_the_mac(action) {
             return self.act_behind(action, app, selection, ticket);
         }
+        self.make_way(action, scope, ticket)?;
         let there = app.and_then(|app| self.process_of(app)).map(|app| app.pid);
         let fitted = match scope.mode {
             Mode::DryRun => None,
             _ => self.fitted(action, there, ticket)?,
         };
+        if let Some(fitted) = &fitted {
+            // A scroll can turn elsewhere than the line said.
+            self.make_way(fitted, scope, ticket)?;
+        }
         let events = self.plan(fitted.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, app.is_some())?;
         match app {

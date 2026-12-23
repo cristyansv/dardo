@@ -80,6 +80,12 @@ gone well, and the next one runs. But before anybody is told that it was sent, t
 brain asks with `ax.query` (`unread`) what became of it. While it compacts, no key
 hurries what waits: the app presses none for that, and answers `compacting`.
 
+No picture shows the windows of the app itself, and a model takes what lies under
+them to be in front. In `drive` such a window goes behind the others before a line
+types there or clicks on it, and the app says `stepped_aside` in `observed`. When
+nothing comes to the front in its place, the line has not run, and the answer is
+`target_not_front`. A chord that closes or quits goes to what is really in front.
+
 ## What an app has to keep
 
 - It does nothing in `dry-run` and `guide`, whatever the brain sends.

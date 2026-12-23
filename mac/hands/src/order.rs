@@ -70,6 +70,9 @@ pub struct Scope {
     pub mode: Mode,
     /// The only app to act in: the agent sees nothing else. `None`: any.
     pub app: Option<Target>,
+    /// Dardo's own windows are in the pictures too, so the agent means them
+    /// when they are in front.
+    pub sees_itself: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +95,9 @@ pub struct Done {
     pub secret: bool,
     /// It sent a text to a program in a terminal, which may not have read it.
     pub unread: bool,
+    /// A window of Dardo itself was in the way, and has gone behind the
+    /// others first.
+    pub stepped_aside: bool,
 }
 
 impl Done {
@@ -101,6 +107,7 @@ impl Done {
             opened: None,
             secret: false,
             unread: false,
+            stepped_aside: false,
         }
     }
 }

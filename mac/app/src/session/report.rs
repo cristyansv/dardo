@@ -1,11 +1,12 @@
 //! What the brain should know about the Mac besides the picture.
 
+use std::process;
 use std::sync::Arc;
 
 use dardo_eyes::{Scope, bundle_of, focus, typing};
 use dardo_protocol::Mode;
 use dardo_protocol::brain::{self, AxElement, AxFocus, ClientState};
-use dardo_system::{Desk, Process};
+use dardo_system::{App, Desk, Process};
 
 /// Its programs tell of every field they have.
 const OF_THE_SYSTEM: &str = "com.apple.";
@@ -71,6 +72,8 @@ pub struct Work<'a> {
     pub shared: Option<Process>,
     /// The app behind the others that the last line went to.
     pub behind: Option<Process>,
+    /// The pictures show the windows of Dardo too.
+    pub sees_itself: bool,
 }
 
 impl Work<'_> {
@@ -107,10 +110,21 @@ impl Work<'_> {
         }
     }
 
+    /// Where a line goes that is for what is in front. A window of Dardo that
+    /// no picture shows steps aside for it, and the gate has to judge it by the
+    /// app under that one: a command is one in a terminal only.
+    fn front(&self, desk: &dyn Desk) -> Option<App> {
+        let own = process::id() as i32;
+        match desk.front() {
+            Some(front) if front.pid == own && !self.sees_itself => desk.app_under(own),
+            front => front,
+        }
+    }
+
     pub fn report(&self, desk: &dyn Desk, typing: Option<Typing>, known: Known) -> ClientState {
         // The name of another app is nothing the brain may know.
-        let front = desk
-            .front()
+        let front = self
+            .front(desk)
             .filter(|front| self.only_app.is_none() || self.app(desk) == Some(front.pid));
         let (bundle, focus) = typing.map(|typing| (typing.bundle, typing.focus)).unzip();
         let pointer = desk.pointer();
@@ -158,6 +172,7 @@ mod tests {
             only_app: None,
             shared: None,
             behind: None,
+            sees_itself: false,
         }
     }
 
@@ -224,6 +239,30 @@ mod tests {
         assert_eq!(only("Chat", None).app(&desk()), Some(CHAT));
         assert_eq!(only("Chat", Some(process(12))).app(&desk()), Some(12));
         assert_eq!(anywhere(Mode::Drive).app(&desk()), Some(EDITOR));
+    }
+
+    /// It is in no picture, and a text goes to the app under it.
+    #[test]
+    fn a_window_of_dardo_is_not_what_is_in_front() {
+        let front = |work: Work| {
+            let (desk, own) = (desk(), std::process::id() as i32);
+            desk.open_window(1, EDITOR, Rect::new(0.0, 0.0, 100.0, 100.0));
+            desk.open_app(own, "Dardo", "org.example.dardo");
+            desk.open_window(2, own, Rect::new(0.0, 0.0, 100.0, 100.0));
+            work.report(&desk, None, Known::default()).frontmost_app
+        };
+        let only = |name| Work {
+            only_app: Some(name),
+            ..anywhere(Mode::Drive)
+        };
+        assert_eq!(front(anywhere(Mode::Drive)).as_deref(), Some("Editor"));
+        assert_eq!(front(only("Editor")).as_deref(), Some("Editor"));
+        assert_eq!(front(only("Chat")), None);
+        let sees_all = Work {
+            sees_itself: true,
+            ..anywhere(Mode::Drive)
+        };
+        assert_eq!(front(sees_all).as_deref(), Some("Dardo"));
     }
 
     #[test]

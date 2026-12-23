@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dardo_eyes::{Seen, Sight};
-use dardo_hands::testing::{FakePoster, FakeWorkspace};
+use dardo_hands::testing::{FakeFrames, FakePoster, FakeWorkspace};
 use dardo_hands::{Hands, Runner, Takeover, Tolerance};
 use dardo_kernel::Config;
 use dardo_kernel::config::Env;
@@ -118,7 +118,10 @@ impl FakeMac {
         let sent = FakePoster::default();
         let hands = {
             let (desk, sent) = (desk.clone(), Box::new(sent.clone()));
-            let make = move || Runner::new(desk, OwnWindows::default(), sent, Box::new(FakeWorkspace::default()));
+            let make = move || {
+                let (workspace, frames) = (FakeWorkspace::default(), FakeFrames::default());
+                Runner::new(desk, OwnWindows::default(), sent, Box::new(workspace), Box::new(frames))
+            };
             Rc::new(Hands::start(make).unwrap())
         };
         FakeMac {

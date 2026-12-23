@@ -38,6 +38,11 @@ impl Runner {
             Order::Use(it) => matches!(it.deed, Deed::Type(_)),
             _ => false,
         };
+        if let (Order::Act(action), false) = (order, brings_it) {
+            // Else the field is one in a window that the agent does not see.
+            let made = self.make_way(action, scope, ticket);
+            made.inspect_err(|_| drop(self.let_go()))?;
+        }
         let before = (!brings_it).then(|| self.draft(order, scope, ticket)).flatten();
         let done = self.run(order, scope, ticket)?;
         let draft = match brings_it {

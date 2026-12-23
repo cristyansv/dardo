@@ -84,6 +84,8 @@ pub struct FakeHands {
     pub fails: RefCell<VecDeque<Option<&'static str>>>,
     /// Whether the screen changes after a line that acts.
     pub reacts: Cell<bool>,
+    /// A window of Dardo itself has to step aside for the next line.
+    pub steps_aside: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
     /// What has the keys, and how often it was asked.
@@ -152,6 +154,7 @@ impl Hands for FakeHands {
                     client_at: None,
                 },
                 opened: None,
+                stepped_aside: self.steps_aside.take(),
             })
         })
     }
@@ -222,6 +225,7 @@ impl World {
                 report: RefCell::default(),
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
+                steps_aside: Cell::default(),
                 there: RefCell::default(),
                 keys: RefCell::default(),
                 asked_keys: Cell::default(),

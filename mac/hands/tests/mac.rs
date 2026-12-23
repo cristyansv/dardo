@@ -26,7 +26,8 @@ mod hands {
     use std::time::Instant;
 
     use dardo_hands::{
-        Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap, Target,
+        Action, Brake, Done, Layout, MacFrames, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap,
+        Target,
     };
     use dardo_lines::Button;
     use dardo_protocol::Mode;
@@ -60,6 +61,7 @@ mod hands {
             OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
+            Box::new(MacFrames),
         );
         let mut world = World {
             app: desk.elements(window.pid()),
@@ -93,6 +95,7 @@ mod hands {
             Scope {
                 mode: Mode::Background,
                 app: Some(app),
+                sees_itself: false,
             }
         }
 
@@ -201,7 +204,7 @@ mod hands {
                 &["move", "right down 1 at 40 40", "right up 1"],
             );
             let mut drag = vec!["move", "down 1 at 40 40"];
-            drag.extend(["drag"; 8]);
+            drag.extend(["drag"; 10]);
             drag.push("up 1");
             expect(Action::Drag { from, to }, &drag);
             expect(Action::Press(vec!["shift", "a"]), &["key \"A\" shift"]);

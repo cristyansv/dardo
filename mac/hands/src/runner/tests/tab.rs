@@ -71,10 +71,6 @@ impl World {
     fn drives_to(&mut self, name: &str) -> Result<Done, Refusal> {
         self.tab(name, &everywhere(Mode::Drive))
     }
-
-    fn front(&self) -> Option<i32> {
-        self.desk.front().map(|app| app.pid)
-    }
 }
 
 fn why(done: Result<Done, Refusal>) -> String {

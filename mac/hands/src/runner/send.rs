@@ -120,16 +120,19 @@ impl Runner {
     }
 
     pub(super) fn comes_forward(&self, app: Process, ticket: &Ticket) -> bool {
-        let until = Instant::now() + FORWARD;
-        loop {
-            if self.is_front(app) {
-                return true;
-            }
-            if Instant::now() >= until || !ticket.rest(LOOK) {
-                return false;
-            }
+        is_so_within(FORWARD, ticket, || self.is_front(app))
+    }
+}
+
+/// Whether it becomes so in time. Nobody waits any more after a stop.
+pub(super) fn is_so_within(time: Duration, ticket: &Ticket, is_so: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + time;
+    while !is_so() {
+        if Instant::now() >= until || !ticket.rest(LOOK) {
+            return false;
         }
     }
+    true
 }
 
 /// Clicks are where the user sees them. Keys are for the app only.

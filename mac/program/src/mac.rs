@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 
 use dardo_app::{Guard, Running};
 use dardo_eyes::{Eyes, Options, Seen, Sight};
-use dardo_hands::{Hands, Layout, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
+use dardo_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
 use dardo_system::{Desk, OwnWindows};
 use dardo_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
@@ -31,7 +31,7 @@ pub fn hands(layout: Layout, own: OwnWindows) -> io::Result<Hands> {
         let desk = desk();
         let poster = Quartz::new(desk.clone(), layout);
         let workspace = MacWorkspace::new(desk.clone());
-        Runner::new(desk, own, Box::new(poster), Box::new(workspace))
+        Runner::new(desk, own, Box::new(poster), Box::new(workspace), Box::new(MacFrames))
     })
 }
 

@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use dardo_eyes::{Hold, Shot};
-use dardo_hands::testing::{FakePoster, FakeWorkspace};
-use dardo_hands::{Input, Place, Refusal, Runner, To};
+use dardo_hands::testing::{FakeFrames, FakePoster, FakeWorkspace};
+use dardo_hands::{Focus, Input, Place, Refusal, Runner, To};
 use dardo_kernel::connection::Connection;
 use dardo_kernel::job::Job;
 use dardo_lines::Button;
@@ -38,6 +38,7 @@ struct World {
     hands: Rc<Hands>,
     sent: FakePoster,
     workspace: FakeWorkspace,
+    frames: FakeFrames,
     busy: Rc<Cell<bool>>,
     work: Job<()>,
 }
@@ -70,9 +71,11 @@ impl World {
         desk.open_app(EDITOR, "Editor", "org.example.editor");
         desk.open_window(1, EDITOR, SCREEN);
         let (sent, workspace) = (FakePoster::default(), FakeWorkspace::default());
+        let frames = FakeFrames::default();
         let hands = {
             let (desk, sent, workspace) = (desk.clone(), sent.clone(), workspace.clone());
-            let make = move || Runner::new(desk, OwnWindows::default(), Box::new(sent), Box::new(workspace));
+            let (own, frames) = (OwnWindows::default(), Box::new(frames.clone()));
+            let make = move || Runner::new(desk, own, Box::new(sent), Box::new(workspace), frames);
             Rc::new(Hands::start(make).unwrap())
         };
         let (app, brain) = Connection::pair();
@@ -101,6 +104,7 @@ impl World {
             hands,
             sent,
             workspace,
+            frames,
             busy,
             work,
         }
@@ -885,6 +889,26 @@ async fn the_brain_hears_which_app_it_opened() {
     let result = world.result().await;
     assert_eq!((result.ok, result.error.clone()), (true, None));
     assert_eq!(result.observed.unwrap()["opened_app"], "Chat");
+}
+
+/// No picture shows it, and what the user dictated once went into it.
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_that_our_own_window_was_in_the_way() {
+    let own = std::process::id() as i32;
+    for (sees_itself, observed, front) in [(false, Some(json!({"stepped_aside": true})), EDITOR), (true, None, own)] {
+        let mut world = World::new(|settings| settings.sees_itself = sees_itself);
+        world.desk.open_app(own, "Dardo", "org.example.dardo");
+        world.desk.open_window(2, own, SCREEN);
+        world.frames.have(Focus::Window);
+        let desk = world.desk.clone();
+        world.workspace.then(move || desk.bring_forward(EDITOR));
+        world.seen().await;
+        world.line("c_1", "type \"hi\"");
+        let result = world.result().await;
+        assert!(result.ok, "{:?}", result.error);
+        assert_eq!(result.observed.map(Value::Object), observed);
+        assert_eq!(world.desk.front().unwrap().pid, front);
+    }
 }
 
 /// The model chooses among the names that are there when nobody has that one.
