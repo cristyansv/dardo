@@ -100,14 +100,15 @@ pub fn a_line_of_the_history_fits_wherever_it_stands(mtm: MainThreadMarker) {
         let said = |words: &str| look::saying(shown.list.view(), words);
         assert!(said(&failed.words).toolTip().is_some(), "its words are cut");
         assert!(said(&failed.note).toolTip().is_none(), "and its time is whole");
-        let times = page.0.iter().filter(|row| row.mark.is_none() && !row.note.is_empty());
-        for time in times {
+        for time in page.0.iter().filter(|row| !row.note.is_empty()) {
             let end = look::ends(&said(&time.note));
             // A 1 has more room around it than a 9.
             assert!((width - 20.0 - end).abs() <= 2.0, "{}: {end} of {width}", time.note);
         }
         let sign = look::named::<NSView>(shown.list.view(), "Not done");
-        assert!(look::ends(&sign) <= width - 20.0, "inside of the row");
-        assert!(look::ends(&said(&failed.note)) < look::ends(&sign));
+        assert!(
+            look::ends(&sign) < look::ends(&said(&failed.note)),
+            "it stands before its time"
+        );
     }
 }
