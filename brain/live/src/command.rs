@@ -222,7 +222,7 @@ impl<'a> Doer<'a> {
         let posted = ended.as_ref().ok().and_then(|ended| ended.posted);
         self.acted = Some(Act {
             posted: posted.unwrap_or_else(|| self.eyes.at(Instant::now())),
-            opened: posted.is_some() && verb_of(line).is_some_and(|verb| verb == "open"),
+            opened: posted.is_some() && verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
         });
         match ended {
             Ok(ended) => {
@@ -423,15 +423,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn what_open_opens_is_there_when_it_ends() {
-        let world = World::new();
-        world.desk.shows([button("Bluetooth", 100, 40)]);
-        let start = Instant::now();
-        world.desk.posted.set(Some(Posted {
-            at: 0.0,
-            client_at: None,
-        }));
-        outcomes(&world, &["open \"System Settings\"", "click @\"Bluetooth\""]).await;
-        assert_eq!(start.elapsed().as_millis(), 250, "it does not wait for more to change");
+        for line in ["open \"System Settings\"", "tab \"System Settings\""] {
+            let world = World::new();
+            world.desk.shows([button("Bluetooth", 100, 40)]);
+            let start = Instant::now();
+            world.desk.posted.set(Some(Posted {
+                at: 0.0,
+                client_at: None,
+            }));
+            outcomes(&world, &[line, "click @\"Bluetooth\""]).await;
+            assert_eq!(start.elapsed().as_millis(), 250, "it does not wait for more to change");
+        }
     }
 
     #[tokio::test(start_paused = true)]

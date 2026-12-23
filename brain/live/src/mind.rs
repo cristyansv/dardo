@@ -28,8 +28,8 @@ use crate::tools::{AFTER_A_FAILURE, Tools};
 
 /// Commands of one reply. A long form needs fewer.
 const MAX_COMMANDS: usize = 40;
-/// What the model is told of one, in characters.
-const MAX_TOLD: usize = 1200;
+/// What the model is told of one, in characters: the names of forty tabs fit.
+const MAX_TOLD: usize = 3200;
 /// Of a command that began and of which nothing more was heard.
 const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
 /// What the model is told when the user said something else than yes or no to a
@@ -620,6 +620,18 @@ mod tests {
             format!("[what came of your commands]\nclick 100 50 (ok)\n\n{LOOK}")
         );
         assert_eq!(start.elapsed().as_millis(), 1000, "the screen had its time to react");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_gets_all_the_names_to_choose_a_tab_from() {
+        let world = World::new();
+        let names = vec![format!("\"{}\"", "n".repeat(60)); 40].join(", ");
+        let why = format!("no_tab: Google Chrome: {names}");
+        world.desk.ends.borrow_mut().push_back(Ok(How::Failed(why.clone())));
+        let model = ScriptedModel::new(["tab \"Ana\"", "There is none."]);
+        answer(&world, &model, "go to the Ana tab", true).await;
+        let told = format!("[what came of your commands]\ntab \"Ana\" (error: {why})\n");
+        assert!(model.prompt(1).starts_with(&told), "{}", model.prompt(1));
     }
 
     #[tokio::test(start_paused = true)]

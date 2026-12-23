@@ -1,6 +1,7 @@
 //! A tab is dragged to another place in a window of its own, which nobody sees
 //! and which is busy just when the button goes down, as a terminal that draws
-//! what is in the tab. The user keeps their pointer.
+//! what is in the tab. The user keeps their pointer. Then others are gone to by
+//! their names.
 //!
 //! `FREEFALL_MAC=1 cargo test -p freefall-hands --test tabs`
 //!
@@ -14,12 +15,12 @@ fn main() {
     if std::env::args().any(|arg| arg == tabs::ARGUMENT) {
         tabs::show();
     } else {
-        freefall_system::testing::on_this_mac("it drags a tab in a window of its own", drags::try_all);
+        freefall_system::testing::on_this_mac("it drags a tab in a window of its own", ours::try_all);
     }
 }
 
 #[cfg(target_os = "macos")]
-mod drags {
+mod ours {
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
     use std::sync::Arc;
@@ -54,9 +55,10 @@ mod drags {
         let mut says = BufReader::new(program.0.stdout.take().unwrap())
             .lines()
             .map(Result::unwrap);
+        let process = desk.process(program.0.id() as i32).expect("it runs");
         let app = Target {
             name: "the window of the test".into(),
-            shared: Some(desk.process(program.0.id() as i32).expect("it runs")),
+            shared: Some(process),
         };
         let scope = Scope {
             mode: Mode::Background,
@@ -69,9 +71,9 @@ mod drags {
             Box::new(MacWorkspace::new(desk.clone())),
         );
         let brake = Brake::default();
-        let mut act = |action| {
+        let mut run = |order| {
             let start = Instant::now();
-            let done = runner.run(&Order::Act(action), &scope, &brake.ticket());
+            let done = runner.run(&order, &scope, &brake.ticket());
             assert!(done.is_ok(), "{done:?}");
             println!("{:>8.2?}", start.elapsed());
         };
@@ -85,10 +87,10 @@ mod drags {
         };
         let (tabs, places) = next();
         assert_eq!(tabs, "1234");
-        act(Action::Drag {
+        run(Order::Act(Action::Drag {
             from: places[0],
             to: places[3],
-        });
+        }));
         let (tabs, places) = next();
         assert_eq!(tabs, "2341", "the first one is the last one now");
         // The same by hand: a move with the button down is no jump.
@@ -98,9 +100,15 @@ mod drags {
             Action::Move(places[0]),
             Action::ReleaseMouse,
         ] {
-            act(action);
+            run(Order::Act(action));
         }
         assert_eq!(next().0, "3241");
+        // Each tab is a window of its own, with a bar of its own.
+        for name in ["4", "2", "2"] {
+            run(Order::Tab(name.into()));
+            let shown = desk.elements(process.pid).element("AXMainWindow").expect("one of them");
+            assert_eq!(shown.text("AXTitle").as_deref(), Some(name));
+        }
         println!("all of it works");
     }
 }

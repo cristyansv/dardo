@@ -48,9 +48,9 @@ const ALIASES: [(&str, &str); 21] = [
 ];
 
 /// All verbs but the ones that draw.
-const VERBS: [&str; 19] = [
+const VERBS: [&str; 20] = [
     "click", "copy", "done", "double", "drag", "focus", "hold", "inspect", "move", "note", "open", "point", "press",
-    "release", "say", "scroll", "task", "type", "wait",
+    "release", "say", "scroll", "tab", "task", "type", "wait",
 ];
 
 /// Bullets, a number or backticks before a line.
@@ -171,12 +171,14 @@ impl Grammar<'_> {
             return self.on_element(verb, number, rest, button);
         }
         match verb {
-            "type" | "say" | "done" | "note" | "open" | "focus" if is_capital && !is_quoted(rest) => Err(No::Prose),
+            "type" | "say" | "done" | "note" | "open" | "tab" | "focus" if is_capital && !is_quoted(rest) => {
+                Err(No::Prose)
+            }
             "point" | "scroll" if is_capital && !begins_with_number(rest) => Err(No::Prose),
             _ if takes_element && (verb == "focus" || rest.starts_with('#')) => {
                 Err(format!("{verb} needs #N (an element id from the table)").into())
             }
-            "type" | "say" | "done" | "note" | "open" => with_words(verb, rest),
+            "type" | "say" | "done" | "note" | "open" | "tab" => with_words(verb, rest),
             "point" => self.point(rest),
             "scroll" => self.scroll(rest),
             "move" | "double" | "click" | "drag" | "inspect" | "copy" => self.pointer(verb, rest, button),
@@ -376,6 +378,7 @@ fn with_words(verb: &str, rest: &str) -> Read<Verb> {
     Ok(match verb {
         "type" => Verb::Type(typed(text)?),
         "open" => Verb::Open(opened(text)?),
+        "tab" => Verb::Tab(named(text)?),
         "say" => Verb::Say(text),
         "done" => Verb::Done(text),
         _ => Verb::Note(text),
@@ -391,12 +394,25 @@ fn typed(text: String) -> Result<String, String> {
 }
 
 fn opened(name: String) -> Result<String, String> {
-    if strip(&name).is_empty() || len(&name) > MAX_OPENED || !is_printable(&name) {
+    if !is_name(&name) {
         return Err(format!(
             "open needs an app, folder or link (1-{MAX_OPENED} printable chars)"
         ));
     }
     link_error(&name).map_or(Ok(name), |why| Err(why.into()))
+}
+
+fn named(name: String) -> Result<String, String> {
+    match is_name(&name) {
+        true => Ok(name),
+        false => Err(format!(
+            "tab needs the name of a tab or a window (1-{MAX_OPENED} printable chars); the key is press tab"
+        )),
+    }
+}
+
+fn is_name(name: &str) -> bool {
+    !strip(name).is_empty() && len(name) <= MAX_OPENED && is_printable(name)
 }
 
 /// The label that `form` can have after it. Empty: none.

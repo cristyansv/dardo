@@ -44,6 +44,8 @@ pub enum Order {
     Use(Box<Use>),
     /// An app, a folder, a page of System Settings or a link, as the user calls it.
     Open(String),
+    /// A tab or a window, whichever app has it, as the user calls it.
+    Tab(String),
     /// A picture in PNG for the clipboard.
     Copy(Vec<u8>),
 }

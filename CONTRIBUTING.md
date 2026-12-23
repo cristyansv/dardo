@@ -38,7 +38,8 @@ things are and which rules the code keeps.
   FREEFALL_MAC=1 cargo test -p freefall-hands --test scroll
   ```
 
-  One drags a tab in a window of its own, which nobody sees:
+  One drags a tab in a window of its own, which nobody sees, and goes to others
+  by their names:
 
   ```sh
   FREEFALL_MAC=1 cargo test -p freefall-hands --test tabs

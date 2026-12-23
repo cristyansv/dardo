@@ -86,6 +86,7 @@ impl Client {
                 return self.use_element(deed, &seen);
             }
             (Verb::Open(name), _) => return self.open(name),
+            (Verb::Tab(_), _) => return self.cannot("go to a tab by its name"),
             (Verb::Copy(_), _) => return Err("bad_command: this client cannot copy pictures".into()),
             (Verb::Release(None), _) => {
                 return match mode {
@@ -112,9 +113,14 @@ impl Client {
         if self.terms.scope.app().is_some_and(|app| program(app) != program(name)) {
             return Err("off_target_app".into());
         }
+        self.cannot("open apps or folders")
+    }
+
+    /// A dry run only tells what it would do.
+    fn cannot(&self, what: &str) -> Result<(), String> {
         match self.terms.mode {
             Mode::DryRun => Ok(()),
-            _ => Err("bad_command: this client cannot open apps or folders yet".into()),
+            _ => Err(format!("bad_command: this client cannot {what} yet")),
         }
     }
 

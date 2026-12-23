@@ -599,6 +599,15 @@ async fn lines_about_the_run_itself_take_effect() {
     );
 }
 
+/// Only the app knows whose tab that is.
+#[tokio::test(start_paused = true)]
+async fn after_a_tab_nobody_looks_for_the_app_that_was_opened_before() {
+    let runner = World::new(settings()).runner();
+    let lines = ["open \"Notes\"", "tab \"Audio\""].map(String::from);
+    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert_eq!(runner.opened(), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stop_ends_the_question_the_user_was_asked() {
     let world = World::new(settings());

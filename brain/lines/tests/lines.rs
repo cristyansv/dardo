@@ -93,6 +93,9 @@ fn a_line_acts() {
         ("release all", "release all"),
         ("open \"Google Chrome\"", "open \"Google Chrome\""),
         ("open https://example.org/a", "open \"https://example.org/a\""),
+        ("tab \"✳ audio | 120×40\"", "tab \"✳ audio | 120×40\""),
+        ("Tab \"Audio\"", "tab \"Audio\""),
+        ("tab Audio", "tab \"Audio\""),
         ("copy 10 20 300 200", "copy 10 20 300 200"),
         ("wait 0", "wait 0"),
         ("inspect -8 -4 20 14", "inspect -8 -4 20 14"),
@@ -104,6 +107,8 @@ fn a_line_acts() {
         ("task done 2", "task done 2"),
     ]);
 }
+
+const NO_NAME: &str = "no: tab needs the name of a tab or a window (1-200 printable chars); the key is press tab";
 
 const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages), top, bottom, next section, \
                         \"words to go to\" or DX DY (pixels)";
@@ -270,6 +275,9 @@ fn a_wrong_line_says_what_is_wrong() {
             "open \"file:///etc\"",
             "no: open_scheme_refused: use an HTTP or HTTPS link or a mailto draft",
         ),
+        ("tab", NO_NAME),
+        ("tab \" \"", NO_NAME),
+        ("tab \"a\\nb\"", NO_NAME),
         ("wait", "no: wait needs MS"),
         ("wait 10001", "no: wait must be 0-10000 ms"),
         ("task add", "no: task add needs text"),
@@ -339,6 +347,7 @@ fn what_only_talks_is_no_line() {
         "click the button",
         "Type the query into the field",
         "Open the menu",
+        "Tab to the next field",
         "Point at it",
         "Label the field",
         "label it's",

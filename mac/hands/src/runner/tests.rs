@@ -1,3 +1,5 @@
+mod tab;
+
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -213,6 +215,7 @@ fn a_guide_never_acts() {
         Order::Act(click(INSIDE)),
         using(use_of(&button, Deed::Press)),
         Order::Open("Notes".into()),
+        Order::Tab("Notes".into()),
         Order::Copy(PNG.into()),
     ] {
         assert_eq!(code(world.run(order, &everywhere(Mode::Guide))), Err("guide_mode"));
@@ -1136,6 +1139,7 @@ fn an_order_from_before_a_stop_does_nothing() {
     for order in [
         Order::Act(click(INSIDE)),
         Order::Open("Notes".into()),
+        Order::Tab("Notes".into()),
         Order::Copy(PNG.into()),
         using(use_of(&button, Deed::Press)),
     ] {

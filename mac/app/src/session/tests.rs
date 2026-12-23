@@ -887,6 +887,26 @@ async fn the_brain_hears_which_app_it_opened() {
     assert_eq!(result.observed.unwrap()["opened_app"], "Chat");
 }
 
+/// The model chooses among the names that are there when nobody has that one.
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_whose_tab_it_went_to_and_which_there_are() {
+    let mut world = World::new(|_| {});
+    let window = FakeElement::new("AXWindow").titled("Ana");
+    let window = window.taking(&["AXMain"]).doing(&["AXRaise"]);
+    let app = FakeElement::new("AXApplication").of(CHAT).around(&[window.clone()]);
+    world
+        .desk
+        .describe(CHAT, app.with("AXMainWindow", Attribute::Element(window)));
+    world.desk.bring_forward(CHAT);
+    world.line("c_1", "tab \"ana\"");
+    let result = world.result().await;
+    assert_eq!((result.ok, result.error), (true, None));
+    assert_eq!(result.observed.unwrap()["opened_app"], "Chat");
+    world.line("c_2", "tab \"Audio\"");
+    let error = world.result().await.error;
+    assert_eq!(error.as_deref(), Some("no_tab: Chat: \"Ana\""));
+}
+
 #[tokio::test(flavor = "local")]
 async fn the_app_hears_where_the_agent_looks_and_where_it_would_act() {
     let mut world = World::new(|_| {});

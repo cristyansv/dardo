@@ -28,6 +28,8 @@ impl Runner {
                 let app = (!links::is_link(what)).then(|| ran.opened.unwrap_or_else(|| what.clone()));
                 self.opened.replace(app);
             }
+            // Only the app knows whose it is.
+            Verb::Tab(_) => drop(self.opened.replace(ran.opened)),
             Verb::Inspect(area) => {
                 self.turned.borrow_mut().inspected = true;
                 match sight::zoom(*area, frame).await {

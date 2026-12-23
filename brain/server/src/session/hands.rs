@@ -181,7 +181,8 @@ impl Hands for RunHands {
                     at: self.clock.now(),
                     client_at: Some(result.at).filter(|at| at.is_finite()),
                 },
-                opened: opened(&result).filter(|_| matches!(cmd.verb, Verb::Open(_)) && self.mode == Mode::Drive),
+                opened: opened(&result)
+                    .filter(|_| matches!(cmd.verb, Verb::Open(_) | Verb::Tab(_)) && self.mode == Mode::Drive),
             })
         })
     }
@@ -531,6 +532,7 @@ mod tests {
     async fn an_app_that_opened_counts_in_drive_only() {
         for (mode, text, observed, opened) in [
             ("drive", "open Notes", json!({"opened_app": "Notas"}), Some("Notas")),
+            ("drive", "tab \"Ana\"", json!({"opened_app": "Notas"}), Some("Notas")),
             ("dry-run", "open Notes", json!({"opened_app": "Notas"}), None),
             ("drive", "press tab", json!({"opened_app": "Notas"}), None),
             ("drive", "open Notes", json!({"opened_app": "a\nb"}), None),

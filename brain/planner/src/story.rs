@@ -5,6 +5,7 @@ use std::fmt;
 
 use freefall_lines::{Command, quote};
 
+use crate::journal::without_tabs;
 use crate::reaction::Posted;
 
 /// How a line ended.
@@ -127,8 +128,10 @@ impl Story {
     /// The last `n` lines, for a question about the run.
     pub fn recent(&self, n: usize) -> String {
         let lines = self.lines.borrow();
-        let last = &lines[lines.len().saturating_sub(n)..];
-        last.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
+        let last = lines[lines.len().saturating_sub(n)..].iter();
+        last.map(|line| without_tabs(&line.to_string()))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 }
 
@@ -165,6 +168,20 @@ mod tests {
         assert_eq!(
             story.lines().iter().map(Ended::ran).collect::<Vec<_>>(),
             [true, false, true]
+        );
+    }
+
+    /// Who judges a run may be another than who writes its lines.
+    #[test]
+    fn a_question_about_the_run_leaves_the_names_of_the_tabs_out() {
+        let story = Story::default();
+        let why = "no_tab: Mail: \"The divorce\"";
+        story.ended(&line("tab \"Ana\""), None, How::Failed(why.into()), None);
+        story.ended(&line("wait 5"), None, How::Ran, None);
+        assert_eq!(story.recent(2), "tab \"Ana\" (error: no_tab); wait 5 (ok)");
+        assert!(
+            story.lines()[0].to_string().contains("The divorce"),
+            "Live chooses from them"
         );
     }
 }

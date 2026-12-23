@@ -111,7 +111,7 @@ impl Rules {
                 !keys.iter().all(|key| is_safe(key)) && !self.combos().is_safe(&together)
             }
             Verb::Release(Some(Hold::Key(_))) | Verb::Move(_) | Verb::Scroll { .. } => false,
-            Verb::Use(_, Deed::Focus) | Verb::Copy(_) => false,
+            Verb::Use(_, Deed::Focus) | Verb::Tab(_) | Verb::Copy(_) => false,
             Verb::Point(..) | Verb::Draw(_) | Verb::Erase(_) | Verb::Clear => false,
             Verb::Wait(_) | Verb::Inspect(_) => false,
             Verb::Say(_) | Verb::Done(_) | Verb::Note(_) | Verb::Task(_) => false,
@@ -263,6 +263,7 @@ mod tests {
             (&["cmd"], "release all", false),
             (&[], "release return", false),
             (&[], "say \"send it\"", false),
+            (&[], "tab \"Send it\"", false),
         ] {
             let held: Held = held.iter().collect();
             let mut rules = rules(MAC);

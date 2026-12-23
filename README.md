@@ -161,6 +161,8 @@ how you are signed in. Check that the terms of your plan allow it.
 - Your screen and what you ask go to the model you picked, and to nobody with a
   model on your computer. The app names everybody who gets something, and asks
   before the first picture leaves.
+- When you ask for a tab and none has that name, your model gets the names of the
+  tabs and windows that you have open, at most 40, to find the one you mean.
 - Your Mac judges which steps are risky. Only `freefall serve` with an OpenAI key
   asks OpenAI, too.
 - Your voice stays on your Mac, unless you pick a service to hear you.

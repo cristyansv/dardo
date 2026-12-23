@@ -313,7 +313,7 @@ fn is_edit_menu(keys: &[Key], platform: Platform) -> bool {
 pub fn moves_focus(cmd: &Command, platform: Platform) -> bool {
     match &cmd.verb {
         Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Use(..) => true,
-        Verb::Open(_) | Verb::Type(_) | Verb::Release(None) => true,
+        Verb::Open(_) | Verb::Tab(_) | Verb::Type(_) | Verb::Release(None) => true,
         // Any key but a lone modifier: arrows move through a dialog's buttons,
         // Escape closes a sheet, a letter with Cmd held may open a window.
         Verb::Hold(Hold::Key(key)) | Verb::Release(Some(Hold::Key(key))) => !is_modifier(key),
@@ -664,6 +664,7 @@ mod tests {
             "press cmd+space",
             "type \"a\\tb\"",
             "open \"Notes\"",
+            "tab \"Notes\"",
             "hold a",
         ] {
             let got = last_targets(&["click 10 10", between, "press return"], &nothing);
