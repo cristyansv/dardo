@@ -6,13 +6,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_kernel::decider::{Judgment, Kind};
-use freefall_kernel::{Decider, Model, Observation, Question};
+use freefall_kernel::{Decider, Frame, Model, Observation, Question};
 use freefall_lines::{Element, Point, quote};
 use freefall_text::text::prefix;
 use tokio::time::{Instant, timeout};
 
 use crate::desk::Desk;
-use crate::eyes::Eyes;
+use crate::eyes::{Eyes, Since};
 use crate::matching::{Fit, best, is_icon, reading_order};
 use crate::pointing::point_at;
 
@@ -20,6 +20,8 @@ use crate::pointing::point_at;
 const POLL: Duration = Duration::from_millis(250);
 /// Nothing comes any more on a screen that has been still for so long.
 const NOTHING_COMES: Duration = Duration::from_millis(300);
+/// What a click opens is there by then.
+const OPENS_WITHIN: Duration = Duration::from_millis(700);
 const JUDGE_LIMIT: Duration = Duration::from_secs(6);
 const POINTING_LIMIT: Duration = Duration::from_secs(15);
 /// The judge reads this many elements at most.
@@ -59,22 +61,37 @@ pub struct Finder {
 impl Finder {
     /// `patience`: how long to wait for an element that may be about to
     /// appear. Meanwhile only a name that fits as well as `enough` is taken.
-    pub async fn find(&self, target: &str, patience: Duration, enough: Fit) -> Option<Found> {
-        let end = Instant::now() + patience;
+    /// `shown`: the screenshot that whoever names it has seen. They point at
+    /// what is in there, and name what comes after it.
+    pub async fn find(
+        &self,
+        target: &str,
+        patience: Duration,
+        enough: Fit,
+        shown: Option<&Rc<Frame>>,
+    ) -> Option<Found> {
+        let start = Instant::now();
         let mut listed = vec![];
         loop {
             let seen = self.eyes.changes();
             let Some(elements) = self.desk.elements().await else {
                 break;
             };
-            let comes_within = match best(target, &elements) {
-                Some((element, fit)) if fit >= enough => return Some(element.into()),
+            let (comes_within, patience) = match best(target, &elements) {
+                Some((element, Fit::Exact)) => return Some(element.into()),
+                Some((element, fit)) if fit >= enough => match self.since(shown).await {
+                    Some(since) => match best_new(target, &elements, enough, &since) {
+                        Some(element) => return Some((&element).into()),
+                        None => (NOTHING_COMES, patience.min(OPENS_WITHIN)),
+                    },
+                    None => return Some(element.into()),
+                },
                 // The wrong click costs more than the wait.
-                Some((_, Fit::Part)) => patience,
-                _ => NOTHING_COMES,
+                Some((_, Fit::Part)) => (patience, patience),
+                _ => (NOTHING_COMES, patience),
             };
             listed = elements;
-            let left = end.saturating_duration_since(Instant::now());
+            let left = patience.saturating_sub(start.elapsed());
             if left.is_zero() || self.eyes.still_for() >= comes_within {
                 break;
             }
@@ -88,6 +105,10 @@ impl Finder {
             return Some((&element).into());
         }
         self.point(target).await
+    }
+
+    async fn since(&self, shown: Option<&Rc<Frame>>) -> Option<Since> {
+        self.eyes.since(shown?).await
     }
 
     async fn choose(&self, target: &str, mut elements: Vec<Element>) -> Option<Element> {
@@ -135,6 +156,22 @@ impl Finder {
     }
 }
 
+/// The best one that was not on the screen before, if one fits well `enough`.
+fn best_new(target: &str, elements: &[Element], enough: Fit, since: &Since) -> Option<Element> {
+    let mut left = elements.to_vec();
+    loop {
+        let (element, fit) = best(target, &left)?;
+        if fit < enough {
+            return None;
+        }
+        if !since.was_there(element.area) {
+            return Some(element.clone());
+        }
+        let known = element.clone();
+        left.retain(|element| *element != known);
+    }
+}
+
 fn option(number: usize, element: &Element) -> String {
     let what = element.describe();
     match prefix(&element.value, VALUE_SHOWN) {
@@ -146,9 +183,10 @@ fn option(number: usize, element: &Element) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{World, button};
+    use crate::testing::{World, button, marked};
     use freefall_kernel::decider::DecideError;
     use freefall_kernel::testing::{ScriptedDecider, ScriptedModel};
+    use freefall_lines::Area;
     use tokio::time::sleep;
 
     const PATIENCE: Duration = Duration::from_millis(1500);
@@ -165,7 +203,7 @@ mod tests {
         let world = World::new();
         world.desk.shows([button("Save", 100, 40)]);
         let start = Instant::now();
-        let found = world.finder().find("the Save button", PATIENCE, Fit::More).await;
+        let found = world.finder().find("the Save button", PATIENCE, Fit::More, None).await;
         assert_eq!(found, place((120, 50), "button \"Save\""));
         assert!(start.elapsed().is_zero());
     }
@@ -181,7 +219,7 @@ mod tests {
         };
         let start = Instant::now();
         let finder = world.finder();
-        let (found, ()) = futures_util::future::join(finder.find("Save", PATIENCE, Fit::More), appears).await;
+        let (found, ()) = futures_util::future::join(finder.find("Save", PATIENCE, Fit::More, None), appears).await;
         assert_eq!(found.unwrap().at, (120, 50));
         assert_eq!(start.elapsed().as_millis(), 100, "the new frame wakes it");
         // Without a frame it looks again on its own.
@@ -191,12 +229,12 @@ mod tests {
             world.desk.shows([button("Save", 100, 40)]);
         };
         let start = Instant::now();
-        let (found, ()) = futures_util::future::join(finder.find("Save", PATIENCE, Fit::More), appears).await;
+        let (found, ()) = futures_util::future::join(finder.find("Save", PATIENCE, Fit::More, None), appears).await;
         assert!(found.is_some());
         assert_eq!(start.elapsed(), POLL);
         // On a screen where nothing changes any more, nothing comes.
         let start = Instant::now();
-        assert_eq!(finder.find("Discard", PATIENCE, Fit::More).await, None);
+        assert_eq!(finder.find("Discard", PATIENCE, Fit::More, None).await, None);
         assert_eq!(start.elapsed(), POLL);
         // And it does not wait for ever for one that always moves.
         let start = Instant::now();
@@ -207,7 +245,7 @@ mod tests {
             }
         };
         let gives_up = async {
-            assert_eq!(finder.find("Discard", PATIENCE, Fit::More).await, None);
+            assert_eq!(finder.find("Discard", PATIENCE, Fit::More, None).await, None);
             assert_eq!(start.elapsed(), PATIENCE);
         };
         futures_util::future::join(video, gives_up).await;
@@ -224,15 +262,85 @@ mod tests {
             world.push_screen(0.4, Some((0, 0)));
         };
         let finder = world.finder();
-        let (found, ()) = futures_util::future::join(finder.find("Play", PATIENCE, Fit::More), loads).await;
+        let (found, ()) = futures_util::future::join(finder.find("Play", PATIENCE, Fit::More, None), loads).await;
         assert_eq!(found.unwrap().label, "button \"Play\"");
         world.desk.shows([playlists()]);
         let start = Instant::now();
         for waited in [PATIENCE, PATIENCE] {
-            let found = finder.find("Play", PATIENCE, Fit::More).await;
+            let found = finder.find("Play", PATIENCE, Fit::More, None).await;
             assert_eq!(found.unwrap().label, "button \"Playlists\"");
             assert_eq!(start.elapsed(), waited, "it was still for as long already");
         }
+    }
+
+    /// "New Message" with its sign in the screenshot, and what a click on
+    /// "Reply" brings.
+    #[tokio::test(start_paused = true)]
+    async fn half_a_name_is_for_what_came_after_the_screenshot() {
+        let area = |x, y, w, h| Area { x, y, w, h };
+        let sign = area(210, 45, 10, 10);
+        let write = || button("New Message", 200, 40);
+        let body = |area| Element {
+            role: "AXWebArea".into(),
+            title: "message body".into(),
+            area,
+            ..Element::default()
+        };
+        let world = World::new();
+        let shown = world.ring.push(marked(0.0, &[sign]));
+        let finder = world.finder();
+        let find = |name, shown| finder.find(name, PATIENCE, Fit::More, shown);
+        let label = |found: Option<Found>| found.unwrap().label;
+        sleep(Duration::from_secs(1)).await;
+
+        // A page that is as empty as what was there before it.
+        let start = Instant::now();
+        world.desk.shows([write(), body(area(60, 100, 80, 60))]);
+        assert_eq!(
+            label(find("Message", None).await),
+            "button \"New Message\"",
+            "nobody has seen it"
+        );
+        assert_eq!(label(find("Message", Some(&shown)).await), "webarea \"message body\"");
+        assert_eq!(
+            label(find("New Message", Some(&shown)).await),
+            "button \"New Message\"",
+            "that is its name"
+        );
+        // Nothing else has that name, and nothing comes.
+        world.desk.shows([write()]);
+        assert_eq!(label(find("Message", Some(&shown)).await), "button \"New Message\"");
+        assert!(start.elapsed().is_zero());
+
+        // It comes a moment later.
+        let comes = async {
+            world.ring.push(marked(world.clock.now(), &[sign, area(0, 0, 9, 9)]));
+            sleep(Duration::from_millis(200)).await;
+            world.desk.shows([write(), body(area(60, 100, 80, 60))]);
+            world
+                .ring
+                .push(marked(world.clock.now(), &[sign, area(60, 100, 80, 60)]));
+        };
+        let (found, ()) = futures_util::future::join(find("Message", Some(&shown)), comes).await;
+        assert_eq!(
+            (label(found), start.elapsed().as_millis()),
+            ("webarea \"message body\"".into(), 200)
+        );
+
+        // Something else goes on moving.
+        world.desk.shows([write()]);
+        let start = Instant::now();
+        let video = async {
+            for i in 0..20 {
+                world.ring.push(marked(world.clock.now(), &[sign, area(i, 0, 9, 9)]));
+                sleep(Duration::from_millis(100)).await;
+            }
+        };
+        let gives_up = async {
+            assert_eq!(label(find("Message", Some(&shown)).await), "button \"New Message\"");
+            assert_eq!(start.elapsed(), OPENS_WITHIN);
+        };
+        futures_util::future::join(video, gives_up).await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -250,20 +358,26 @@ mod tests {
         ] {
             judge.choice.replace(Some(choice.into()));
             assert_eq!(
-                finder.find("the upper one", Duration::ZERO, Fit::More).await,
+                finder.find("the upper one", Duration::ZERO, Fit::More, None).await,
                 found,
                 "{choice}"
             );
         }
         judge.error.replace(Some(DecideError::Unreachable("no".into())));
-        assert_eq!(finder.find("the upper one", Duration::ZERO, Fit::More).await, None);
+        assert_eq!(
+            finder.find("the upper one", Duration::ZERO, Fit::More, None).await,
+            None
+        );
         // An app that lists nothing leaves nothing to choose from.
         let mut clock = button("Clock", 900, 0);
         clock.role = "AXMenuBarItem".into();
         for listed in [vec![], vec![clock]] {
             world.desk.shows(listed);
             judge.asked.borrow_mut().clear();
-            assert_eq!(finder.find("the upper one", Duration::ZERO, Fit::More).await, None);
+            assert_eq!(
+                finder.find("the upper one", Duration::ZERO, Fit::More, None).await,
+                None
+            );
             assert!(judge.asked.borrow().is_empty());
         }
     }
@@ -277,14 +391,14 @@ mod tests {
         // An app that cannot answer is not asked twice.
         let start = Instant::now();
         assert_eq!(
-            finder.find("the red dot", PATIENCE, Fit::More).await,
+            finder.find("the red dot", PATIENCE, Fit::More, None).await,
             place((200, 100), "the red dot")
         );
-        assert_eq!(finder.find("the blue dot", PATIENCE, Fit::More).await, None);
+        assert_eq!(finder.find("the blue dot", PATIENCE, Fit::More, None).await, None);
         assert!(start.elapsed().is_zero());
         // It never sees what the app hides.
         world.hold.report(Some("a password field".into()));
-        assert_eq!(finder.find("the red dot", PATIENCE, Fit::More).await, None);
+        assert_eq!(finder.find("the red dot", PATIENCE, Fit::More, None).await, None);
         assert_eq!(model.turns(), 2);
     }
 }

@@ -290,6 +290,7 @@ impl Mind {
     /// One reply, and its commands. The answer is the last one on the screen.
     /// `first`: a command that runs meanwhile, before those of the reply.
     async fn step(&mut self, first: Option<String>, limits: Limits<'_>) -> Result<Option<Act>, Halt> {
+        self.tools.looks_at(limits.shown);
         let (commands, queue) = unbounded_channel();
         let given = first.map(|line| {
             let _ = commands.send(Ok(Command::Act(line.clone())));
@@ -572,8 +573,9 @@ mod tests {
     use super::*;
     use crate::desk::News;
     use crate::plan::Plan;
-    use crate::testing::{World, button};
+    use crate::testing::{World, button, marked};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
+    use freefall_lines::Area;
     use freefall_planner::{How, Posted};
     use freefall_protocol::brain::Unread;
     use std::future::pending;
@@ -869,6 +871,25 @@ mod tests {
         futures_util::future::join(answer(&world, &model, "press accept", true), changes).await;
         assert_eq!(*world.desk.lines.borrow(), ["click 9 9"]);
         assert!(model.prompt(1).contains("the screen changed after that screenshot"));
+    }
+
+    /// It would have pointed at the other one: that has its sign in there.
+    #[tokio::test(start_paused = true)]
+    async fn a_name_is_for_what_is_not_in_its_screenshot() {
+        let world = World::new();
+        let sign = Area {
+            x: 210,
+            y: 45,
+            w: 10,
+            h: 10,
+        };
+        world.ring.push(marked(0.0, &[sign]));
+        world
+            .desk
+            .shows([button("New Message", 200, 40), button("Message body", 60, 100)]);
+        let model = ScriptedModel::new(["click 20 20\nclick @\"Message\"\nDONE"]);
+        answer(&world, &model, "reply that I agree", true).await;
+        assert_eq!(*world.desk.lines.borrow(), ["click 20 20", "click 80 110"]);
     }
 
     /// Not a picture of a window that is still on its way.

@@ -43,10 +43,22 @@ pub fn view(t: f64, width: usize, height: usize, level: u8) -> Frame {
 
 /// A gray screen with a white square on it, from its left top corner.
 pub fn screen(t: f64, square: Option<(usize, usize)>) -> Frame {
+    let square = square.map(|(left, top)| Area {
+        x: left as i64,
+        y: top as i64,
+        w: SPOT as i64,
+        h: SPOT as i64,
+    });
+    marked(t, square.as_slice())
+}
+
+/// A gray screen where these areas are white.
+pub fn marked(t: f64, areas: &[Area]) -> Frame {
     let mut rgb = vec![90; WIDTH * HEIGHT * 3];
-    if let Some((left, top)) = square {
-        for y in top..top + SPOT {
-            rgb[(y * WIDTH + left) * 3..(y * WIDTH + left + SPOT) * 3].fill(255);
+    for area in areas {
+        let (left, wide) = (area.x as usize, area.w as usize);
+        for y in area.y as usize..(area.y + area.h) as usize {
+            rgb[(y * WIDTH + left) * 3..(y * WIDTH + left + wide) * 3].fill(255);
         }
     }
     frame(

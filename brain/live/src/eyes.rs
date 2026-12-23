@@ -6,7 +6,7 @@ use std::time::Duration;
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::off_thread;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
-use freefall_lines::Point;
+use freefall_lines::{self as lines, Point};
 use freefall_picture::{Area, Gray};
 use freefall_planner::{FrameHold, Posted};
 use tokio::time::{Instant, sleep, timeout};
@@ -138,6 +138,18 @@ impl Eyes {
         self.ring.wait_for(|_| self.changes() > seen, limit).await;
     }
 
+    /// What is on the screen now, beside the screenshot that was `shown`.
+    pub async fn since(&self, shown: &Rc<Frame>) -> Option<Since> {
+        let (before, after) = (shown.jpeg.clone(), self.look()?.jpeg.clone());
+        off_thread(move || {
+            Some(Since {
+                before: Gray::from_jpeg(&before).ok()?,
+                after: Gray::from_jpeg(&after).ok()?,
+            })
+        })
+        .await
+    }
+
     /// Whether what a model points at changed since the screenshot it was
     /// shown, or most of the screen did. A clock or a cursor somewhere else
     /// does not count: asking the model again takes a whole step.
@@ -152,6 +164,25 @@ impl Eyes {
             _ => true,
         })
         .await
+    }
+}
+
+/// A screenshot, and what the screen showed later.
+pub struct Since {
+    before: Gray,
+    after: Gray,
+}
+
+impl Since {
+    /// What can be seen in `area` was there before. An empty page can also have
+    /// come over another empty one: that is a no.
+    pub fn was_there(&self, area: lines::Area) -> bool {
+        let (width, height) = (self.after.width, self.after.height);
+        (self.before.width, self.before.height) == (width, height)
+            && Area::within(area.x, area.y, area.w, area.h, width, height).is_some_and(|area| {
+                self.after.has_marks(area, VISIBLY)
+                    && self.before.changed(&self.after, area, VISIBLY) <= PART_OF_THE_SPOT
+            })
     }
 }
 

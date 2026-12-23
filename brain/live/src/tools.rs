@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use freefall_kernel::Job;
+use freefall_kernel::{Frame, Job};
 use freefall_planner::{Ended, why_unread};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
@@ -72,6 +72,11 @@ impl Tools {
             // When nobody reads it, the conversation is about to end.
             let _ = self.notes.send(note);
         }
+    }
+
+    /// The model writes its next lines with this screenshot in front of it.
+    pub fn looks_at(&self, shown: Option<&Rc<Frame>>) {
+        self.targets.looks_at(shown);
     }
 
     /// Nothing else acts until it is dropped.
