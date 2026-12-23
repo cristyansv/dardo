@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use freefall_lines::apps::is_terminal;
 use freefall_lines::keys::{Closes, closes};
 use freefall_protocol::{Mode, NotDone};
-use freefall_system::{Attribute, Handle, Process};
+use freefall_system::{Handle, Process};
 
 use super::Runner;
 use super::send::LOOK;
 use crate::brake::Ticket;
 use crate::order::{Action, Done, Order, Refusal, Scope};
+use crate::question::asks;
 use crate::tabs::{shown_by, tabs_in};
 
 /// For an app to say what is open in it, before the keys go down.
@@ -149,12 +150,4 @@ impl Inside {
             _ => false,
         }
     }
-}
-
-/// The window is a question itself, or one hangs on it.
-fn asks(window: &Handle) -> bool {
-    let is_sheet = |element: &Handle| element.text("AXRole").as_deref() == Some("AXSheet");
-    let is_dialog = || matches!(window.text("AXSubrole").as_deref(), Some("AXDialog" | "AXSystemDialog"));
-    let is_modal = || matches!(window.get("AXModal"), Some(Attribute::Flag(true)));
-    is_sheet(window) || is_dialog() || is_modal() || window.children().iter().any(is_sheet)
 }

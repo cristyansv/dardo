@@ -18,7 +18,11 @@ pub fn info(bundle: &Path) -> Option<Table> {
 /// What a file of the bundle says in each language, such as "InfoPlist" for
 /// what it calls itself.
 pub fn translations(bundle: &Path, file: &str) -> Vec<Table> {
-    let resources = bundle.join("Contents/Resources");
+    // A framework has them right in it.
+    let folders = ["Contents/Resources", "Resources"].map(|folder| bundle.join(folder));
+    let Some(resources) = folders.into_iter().find(|folder| folder.is_dir()) else {
+        return Vec::new();
+    };
     // Those of the system have one file for all languages, others have one in
     // a folder for each.
     let whole = dictionary(&resources.join(format!("{file}.loctable"))).map(|whole| {

@@ -3,7 +3,7 @@
 use super::tab::{bar, has, window};
 use super::*;
 
-const TERMINAL: &str = "com.apple.Terminal";
+pub(super) const TERMINAL: &str = "com.apple.Terminal";
 /// The keys that go down and up again for one of them.
 const EVENTS: usize = 4;
 

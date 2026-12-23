@@ -5,6 +5,7 @@ mod act;
 mod answer;
 mod apps;
 mod aside;
+mod cancels;
 mod closes;
 mod draft;
 mod element;
@@ -109,6 +110,7 @@ impl Runner {
             Order::Use(it) => self.use_element(it, scope, selection, ticket),
             Order::Open(name) => self.open(name, scope, ticket),
             Order::Tab(name) => self.tab(name, scope, ticket),
+            Order::Cancel { any } => self.cancel(*any, scope, ticket),
             Order::Copy(png) => self.copy(png, scope.mode),
         };
         if matches!(order, Order::Act(Action::Type(text)) if text.contains(char::is_control)) {
@@ -187,6 +189,6 @@ fn leaves_the_caret(order: &Order) -> bool {
     match order {
         Order::Act(action) => matches!(action, Action::Type(_) | Action::Move(_) | Action::Scroll { .. }),
         Order::Copy(_) => true,
-        Order::Use(_) | Order::Open(_) | Order::Tab(_) => false,
+        Order::Use(_) | Order::Open(_) | Order::Tab(_) | Order::Cancel { .. } => false,
     }
 }
