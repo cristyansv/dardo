@@ -23,7 +23,7 @@ impl OpenRouter {
         let without = "no OpenRouter API key (set OPENROUTER_API_KEY)";
         let chat = OpenAiCompatible::over(http, "openrouter", model, key, Some(without), base_url);
         OpenRouter {
-            chat: chat.header("x-title", "Freefall"),
+            chat: chat.header("x-openrouter-title", "Freefall"),
             unthinking: Unthinking::unless("reasoning is mandatory"),
         }
     }
@@ -45,8 +45,7 @@ impl Model for OpenRouter {
             } else {
                 json!({"enabled": false})
             };
-            let extra = json!({"reasoning": reasoning, "usage": {"include": true}});
-            self.chat.ask(turn, max_tokens, extra)
+            self.chat.ask(turn, max_tokens, json!({"reasoning": reasoning}))
         };
         Box::pin(self.unthinking.ask(turn.max_tokens, request))
     }
@@ -81,7 +80,7 @@ mod tests {
         assert_eq!(text_of(&model(&server), &[]).await, "click 1 2");
         let request = &server.requests()[0];
         assert_eq!(
-            (request.header("authorization"), request.header("x-title")),
+            (request.header("authorization"), request.header("x-openrouter-title")),
             (Some("Bearer o"), Some("Freefall"))
         );
         let body = request.json();
@@ -89,7 +88,6 @@ mod tests {
             (&body["reasoning"], &body["max_tokens"]),
             (&json!({"enabled": false}), &json!(800))
         );
-        assert_eq!(body["usage"], json!({"include": true}));
         let e = reply_to(
             &OpenRouter::new(&Http::new(), "m", None, ""),
             "go",
