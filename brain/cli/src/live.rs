@@ -35,19 +35,26 @@ pub async fn call(
     http: &Http,
     count: &Count,
 ) -> Result<Box<dyn Call>, String> {
-    let system = config.words.after(instructions(parts.platform, Reaches::Live));
-    Ok(match conversation(spec, &system, config, count) {
+    let (words, platform) = (config.words.clone(), parts.platform);
+    let system = move || words.after(instructions(platform, Reaches::Live));
+    Ok(match conversation(spec, system, config, count) {
         Some(model) => Box::new(with_words(model, parts, config).await?),
         None => Box::new(with_service(spec, parts, config, http).await?),
     })
 }
 
 /// With Claude Code. `None` with any other model.
-pub fn conversation(spec: &str, system: &str, config: &Config, count: &Count) -> Option<Box<dyn Conversation>> {
+pub fn conversation(
+    spec: &str,
+    system: impl Fn() -> String + 'static,
+    config: &Config,
+    count: &Count,
+) -> Option<Box<dyn Conversation>> {
     let (vendor, model) = split_spec(spec);
-    let claude = || KeptClaude::new(ClaudeCode::new(&config.env), model, Some(EFFORT), system, TURNS);
-    let counted = || Counted::new(claude(), count.clone());
-    (vendor == "claude-code").then(|| Box::new(counted()) as Box<dyn Conversation>)
+    (vendor == "claude-code").then(|| {
+        let claude = KeptClaude::new(ClaudeCode::new(&config.env), model, Some(EFFORT), system, TURNS);
+        Box::new(Counted::new(claude, count.clone())) as Box<dyn Conversation>
+    })
 }
 
 /// The voice stays on this computer whatever push to talk uses.
