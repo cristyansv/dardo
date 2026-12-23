@@ -21,6 +21,8 @@ pub struct Mind {
     pub phrases: Phrases,
     /// The names of the apps on this Mac, for every brain.
     pub apps: Words,
+    /// And of what was open when they last began to talk.
+    pub open: Words,
     /// Whether there is internet: every brain waits for it.
     pub online: Online,
     /// Every brain has them, and they change while it runs.
@@ -46,6 +48,7 @@ impl Mind {
             choice: Choice::default(),
             phrases: Phrases::default(),
             apps: Words::default(),
+            open: Words::default(),
             online: Online::default(),
             words: Words::default(),
             chosen: vec![],
@@ -89,6 +92,7 @@ impl Mind {
         config.words = self.words.clone();
         config.phrases = self.phrases.clone();
         config.apps = self.apps.clone();
+        config.open = self.open.clone();
         config.online = self.online.clone();
         let config = Rc::new(config);
         Ok(Thinker {

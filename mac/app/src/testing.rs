@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use dardo_eyes::{Seen, Sight};
 use dardo_hands::testing::{FakeFrames, FakePoster, FakeWorkspace};
-use dardo_hands::{Hands, Runner, Takeover, Tolerance};
+use dardo_hands::{Hands, Runner, Takeover, Tolerance, names_open_now};
 use dardo_kernel::Config;
-use dardo_kernel::config::Env;
+use dardo_kernel::config::{Env, Words};
 use dardo_kernel::connection::{Connection, Message};
 use dardo_kernel::job::unless;
 use dardo_protocol::brain::{ClientEvent, Incoming, encode_brain};
@@ -237,6 +237,10 @@ impl Mac for FakeMac {
 
     fn apps(&self) -> Vec<String> {
         self.installed.borrow().clone()
+    }
+
+    fn read_open(&self, into: &Words) {
+        into.set(names_open_now(&*self.desk, None));
     }
 
     fn clicks(&self) -> u32 {

@@ -359,6 +359,44 @@ async fn a_text_that_waits_in_a_terminal_is_never_said_to_be_sent() {
     }
 }
 
+/// What is open is known by then, so nobody has to look for it.
+#[tokio::test(flavor = "local")]
+async fn a_tab_comes_up_by_its_name_and_no_model_is_asked() {
+    let settings = Settings {
+        only_app: None,
+        ..in_editor(Mode::Drive, MODEL)
+    };
+    for words in ["Vete a Dardo", "vale, vete a la tab de dardo", "go to Dardo", "dos"] {
+        let world = World::new(settings.clone(), "New note", []).await;
+        let tabs =
+            ["◑ audio", "✳ dardo"].map(|name| FakeElement::new("AXRadioButton").titled(name).doing(&["AXPress"]));
+        let second = Arc::downgrade(&tabs[1]);
+        let shows = move || {
+            let tab = second.upgrade().unwrap();
+            let is_on = !tab.done().is_empty();
+            tab.with("AXValue", Attribute::Flag(is_on));
+        };
+        let bar = FakeElement::new("AXTabGroup").around(&tabs).meanwhile(shows);
+        let window = FakeElement::new("AXWindow")
+            .titled("audio")
+            .around(&[bar])
+            .taking(&["AXMain"])
+            .doing(&["AXRaise"]);
+        let terminal = FakeElement::new("AXApplication").of(TERMINAL);
+        let terminal = terminal.with("AXWindows", Attribute::Elements(vec![window.clone()]));
+        world.mac.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        world
+            .mac
+            .desk
+            .describe(TERMINAL, terminal.with("AXMainWindow", Attribute::Element(window)));
+        world.ask(words);
+        let view = world.ends().await;
+        assert_eq!(view.tasks[0].state, State::Done, "{words}: {:?}", view.tasks[0].notes);
+        assert_eq!(tabs[1].done(), ["AXPress"], "{words}");
+        assert_eq!(world.mac.sent.sent(), [], "no key and no mouse");
+    }
+}
+
 /// The first one worked in the editor. Then the user goes on in a chat.
 #[tokio::test(flavor = "local")]
 async fn the_next_task_begins_in_the_app_in_front() {

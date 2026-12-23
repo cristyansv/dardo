@@ -50,8 +50,13 @@ impl App {
     }
 
     /// They want something, and mean the display they are at. What works goes on
-    /// where it is.
+    /// where it is. They may call something that is open by its name: with one
+    /// app shared, those of the others are nobody's business.
     pub(super) fn looks(&mut self) {
+        match self.view.settings.only_app {
+            None => self.ports.mac.read_open(&self.mind.open),
+            Some(_) => self.mind.open.set(vec![]),
+        }
         if self.tasks.active().is_none()
             && let Some(open) = &mut self.open
         {

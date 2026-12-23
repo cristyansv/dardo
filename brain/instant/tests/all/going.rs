@@ -211,7 +211,7 @@ fn a_tab_is_gone_to_by_its_number() {
             // In a browser that is the last one, whatever its number.
             "Vete al tab nueve.",
             "Vete al tab 12.",
-            "Vete a la última pestaña.",
+            "La última pestaña.",
             "Una pestaña.",
             // The end of what they said before.
             "La segunda pestaña.",
@@ -225,6 +225,44 @@ fn a_tab_is_gone_to_by_its_number() {
         let app = Some(app);
         assert_for_the_model(Situation { app, ..LIVE }, &["Vete al tap dos.", "Go to tab 2."]);
     }
+}
+
+/// The only place that nobody has to count.
+#[test]
+fn the_last_tab_is_gone_to_as_the_last() {
+    let last: &[&str] = &[
+        "Vete al último tab.",
+        "Vete al último tap.",
+        "Vete allá al último tap.",
+        "Vale, vete a la última pestaña.",
+        "Go to the last tab.",
+    ];
+    for (app, goes) in [
+        ("Google Chrome", "press cmd+9"),
+        ("Terminal", "tab last"),
+        ("Ghostty", "tab last"),
+    ] {
+        assert_orders(Situation { app: Some(app), ..LIVE }, &[(goes, last)]);
+    }
+    for (line, goes) in [("press cmd+1", "press cmd+9"), ("tab 1", "tab last")] {
+        assert_orders(
+            after(line),
+            &[(goes, &["A la última.", "Vete a la última.", "The last one."])],
+        );
+    }
+    let in_notes = Situation {
+        app: Some("Notes"),
+        ..LIVE
+    };
+    assert_for_the_model(in_notes, last);
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Vete al último mensaje.",
+            "Cierra la última pestaña.",
+            "Vete a la última.",
+        ],
+    );
 }
 
 /// Whatever is in front.
@@ -366,33 +404,99 @@ fn a_bit_more_is_said_in_many_ways() {
             ),
         ],
     );
-    let in_a_terminal = Situation {
-        app: Some("Terminal"),
-        ..LIVE
-    };
-    assert_orders(
-        in_a_terminal.clone(),
-        &[
-            (
-                "scroll 640 400 up 0.33",
-                &["Sube para arriba un poquito.", "Sube, sube un poco."],
-            ),
-            (
-                "scroll 640 400 down 0.33",
-                &["Baja para abajo un poquito.", "Vete un poco para abajo."],
-            ),
-        ],
-    );
-    // After something else it is about that: "move the title".
-    assert_for_the_model(
-        in_a_terminal,
-        &["Un poquito.", "Un poquito para abajo.", "Vete para abajo."],
-    );
-    assert_for_the_model(after("drag 10 10 90 90"), &["Un poquito.", "Un poquito para abajo."]);
+    assert_for_the_model(LIVE, &["Un poquito."]);
+    // It may be about the place: "move the title", "click there".
+    for line in ["drag 10 10 90 90", "click 10 10"] {
+        assert_for_the_model(after(line), &["Un poquito.", "Un poquito para abajo.", "Más arriba."]);
+    }
     assert_orders(
         after("press volumeup"),
         &[("press volumeup", &["Un poquito.", "Un poco más."])],
     );
+}
+
+/// Without a verb, too, and after nothing at all: there is a page to read, or
+/// what an agent wrote in a terminal.
+#[test]
+fn what_is_read_goes_up_and_down_in_a_few_words() {
+    let table: &[(&str, &[&str])] = &[
+        (
+            "scroll 640 400 down",
+            &[
+                "Baja.",
+                "Bajamos.",
+                "Vete para abajo.",
+                "Vamos para abajo.",
+                "Más para abajo.",
+                "Para abajo.",
+            ],
+        ),
+        (
+            "scroll 640 400 up",
+            &["Sube.", "Subimos.", "Vete para arriba.", "Hacia arriba."],
+        ),
+        (
+            "scroll 640 400 down 0.33",
+            &[
+                "Un poquito para abajo",
+                "Un poco más abajo.",
+                "Más para abajo un poquito un poquito",
+                "Para abajo un poco.",
+                "Baja para abajo un poquito.",
+                "Vete un poco para abajo.",
+                "A bit further down.",
+                "Down a bit.",
+            ],
+        ),
+        (
+            "scroll 640 400 up 0.33",
+            &["Un poquito para arriba.", "Sube para arriba un poquito.", "Up a bit."],
+        ),
+    ];
+    for app in ["Terminal", "Google Chrome", "Preview"] {
+        assert_orders(Situation { app: Some(app), ..LIVE }, table);
+    }
+    assert_orders(after("open \"Terminal\""), table);
+    let in_a_chat = Situation {
+        app: Some("Slack"),
+        ..LIVE
+    };
+    assert_for_the_model(
+        in_a_chat,
+        &["Un poquito para abajo.", "Más abajo.", "Baja.", "Vete para abajo."],
+    );
+    assert_for_the_model(
+        LIVE,
+        &[
+            // They may go on: "arriba a la derecha".
+            "Arriba.",
+            "Abajo.",
+            "Más abajo.",
+            "Further down.",
+            "Para abajo del todo no.",
+            "Más abajo pone el precio.",
+            "Para la música.",
+        ],
+    );
+}
+
+#[test]
+fn a_tab_closes_and_opens_where_there_are_tabs() {
+    let closes: &[&str] = &[
+        "Vale, eh cierra este tab.",
+        "Cierra esta pestaña.",
+        "Cierra este tap.",
+        "Close this tab.",
+    ];
+    for app in ["Google Chrome", "Terminal", "iTerm2"] {
+        let table = [("press cmd+w", closes), ("press cmd+t", &["Abre una pestaña nueva."])];
+        assert_orders(Situation { app: Some(app), ..LIVE }, &table);
+    }
+    // There it may close something else, or do nothing.
+    for (app, platform) in [("Notes", Platform::Macos), ("Terminal", Platform::Linux)] {
+        let app = Some(app);
+        assert_for_the_model(Situation { app, platform, ..LIVE }, closes);
+    }
 }
 
 #[test]

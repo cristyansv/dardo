@@ -5,6 +5,7 @@ use dardo_lines::apps::is_browser;
 use dardo_text::text::{int, lower, split, strip};
 
 use crate::pattern::fits;
+use crate::tab::is_a_terminal;
 
 /// "A bit", in pages.
 pub const A_BIT: f64 = 0.33;
@@ -93,6 +94,9 @@ pub fn scroll(words: &[&str], little: bool, is_read: bool) -> Option<Reach> {
         }
         ["keep", "scrolling" | "going", way] => ("scroll", *way, &[]),
         ["ve" | "baja" | "sube", "para" | "hacia", way] => ("go", *way, &[]),
+        ["mas", "para" | "hacia", way] | ["para" | "hacia", way] => ("read", *way, &[]),
+        // Alone these may begin more: "más abajo pone", "arriba a la derecha".
+        ["mas" | "further", way] | [way @ ("abajo" | "arriba" | "down" | "up")] if little => ("read", *way, &[]),
         ["baja", amount @ ..] => ("go", "down", amount),
         ["sube", amount @ ..] => ("go", "up", amount),
         [verb, way, amount @ ..] => (*verb, *way, amount),
@@ -106,10 +110,11 @@ pub fn scroll(words: &[&str], little: bool, is_read: bool) -> Option<Reach> {
     let pages = |pages: f64| Some(Reach::Pages(pages * down as f64));
     let by_notches = || Some(Reach::Pixels(0, notches(amount)? * NOTCH * down));
     match (verb, amount) {
-        ("scroll" | "go", [] | ["more" | "mas"]) if little => pages(A_BIT),
+        ("read", _) if !is_read => None,
+        ("scroll" | "go" | "read", [] | ["more" | "mas"]) if little => pages(A_BIT),
         _ if little => None,
         ("scroll", []) | ("scroll" | "go", ["more" | "mas"]) => pages(1.0),
-        ("go", []) if is_read => pages(1.0),
+        ("go" | "read", []) if is_read => pages(1.0),
         ("page" | "pagina", []) => pages(1.0),
         ("scroll", ["a", "lot"] | ["mucho"]) => pages(A_LOT),
         ("scroll", _) => said_pages(amount).and_then(pages).or_else(by_notches),
@@ -155,12 +160,13 @@ fn notches(amount: &[&str]) -> Option<i64> {
     }
 }
 
-/// Whether the app shows something to read. Then whoever says "baja" to the
-/// open microphone means the page. Elsewhere it may be for somebody on the
-/// stairs.
+/// Whether the app shows something to read, as a terminal what an agent wrote.
+/// Then whoever says "baja" to the open microphone means the page. Elsewhere it
+/// may be for somebody on the stairs.
 pub fn is_to_read(app: &str) -> bool {
     let name = lower(strip(app));
     is_browser(app)
+        || is_a_terminal(app)
         || matches!(
             split(&name).as_slice(),
             ["preview"

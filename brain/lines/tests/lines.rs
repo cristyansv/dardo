@@ -97,6 +97,8 @@ fn a_line_acts() {
         ("Tab \"Audio\"", "tab \"Audio\""),
         ("tab Audio", "tab \"Audio\""),
         ("tab 3", "tab 3"),
+        ("tab last", "tab last"),
+        ("tab \"last\"", "tab \"last\""),
         ("tab \"3\"", "tab \"3\""),
         ("copy 10 20 300 200", "copy 10 20 300 200"),
         ("wait 0", "wait 0"),

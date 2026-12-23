@@ -111,8 +111,8 @@ does not take it.
 
 Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
-down", "next tab", "go to the budget tab", "type I'll be late and send it", "take
-a screenshot".
+down", "a bit further up", "next tab", "go to the budget tab", "type I'll be late
+and send it", "take a screenshot".
 
 - **Live**, in the menu bar, is that listening. Press **Control twice** to mute it,
   and twice again to unmute it. "Mute" and "deja de escuchar" mute it too. To say
@@ -125,7 +125,8 @@ a screenshot".
 - **My words**, in the settings, are the names it should know: your products,
   people, places. It hears them better then, and writes them as you do. You can
   also say "learn Supabase". If it got one wrong, say so, and that one is gone.
-  The names of your apps it knows by itself.
+  The names of your apps, and of the tabs and windows that are open, it knows by
+  itself.
 - **Without internet** its arrow is red, with a small sign beside it. It still
   hears you, and does what needs no thinking. The rest waits, and it goes on when
   the internet is back.

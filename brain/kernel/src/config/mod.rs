@@ -194,6 +194,11 @@ pub struct Config {
     /// heard as one of them. They, too, come only from the app.
     #[serde(skip)]
     pub apps: Words,
+    /// The names of the tabs and windows that are open, as of when the user began
+    /// to talk: for their ears here and for their orders. Whom they write to is
+    /// in them, so no model is told and nothing keeps them.
+    #[serde(skip)]
+    pub open: Words,
     /// Whether there is internet. The app that starts a brain says it.
     #[serde(skip)]
     pub online: Online,
@@ -252,6 +257,7 @@ impl Default for Config {
                 .collect(),
             phrases: Phrases::default(),
             apps: Words::default(),
+            open: Words::default(),
             online: Online::default(),
             env: Env::default(),
             named: BTreeSet::new(),

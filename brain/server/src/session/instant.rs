@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use dardo_gate::{is_password, sends_with_return, takes_text};
 use dardo_instant::{self as phrases, Intent, Situation, did_not_run, pixel_at, recognize};
-use dardo_lines::{Element, quote};
+use dardo_lines::called::fit;
+use dardo_lines::{Element, Tab, quote};
 use dardo_live::Ordered;
 use dardo_planner::{Ended, How, lists_names, told_unread, why_unread};
 use dardo_protocol::brain::{Point, Unread};
@@ -202,30 +203,33 @@ impl Instant {
 }
 
 /// The line that a request begins with and that needs no model, when the rest
-/// needs one: it opens an app that is there. The app may be slow to say so, and
-/// then the model writes that line like the others.
+/// needs one: it opens an app that is there, or goes to what is open. The app may
+/// be slow to say so, and then the model writes that line like the others.
 pub async fn first_step(words: &str, overheard: bool, place: &Workplace) -> Option<String> {
     if place.terms.mode() != Mode::Drive || !place.terms.can("ax.app") {
         return None;
     }
     let step = in_situation(overheard, place, |situation| phrases::first_step(words, situation))?;
-    // Nobody here knows which tabs there are.
-    let Intent::Open(name) = step else { return None };
-    let is_there = place.client.has_app(&name).await;
-    is_there.then(|| format!("open {}", quote(&name)))
+    let is_open = |name: &str| place.config.open.list().iter().any(|there| fit(name, there).is_some());
+    match step {
+        Intent::Open(name) if place.client.has_app(&name).await => Some(format!("open {}", quote(&name))),
+        Intent::Tab(Tab::Named(name)) if is_open(&name) => Some(format!("tab {}", quote(&name))),
+        _ => None,
+    }
 }
 
 /// `overheard`: by a microphone that is always open.
 fn in_situation<T>(overheard: bool, place: &Workplace, read: impl FnOnce(&Situation) -> T) -> T {
     let app = place.app();
+    let (open, apps) = (place.config.open.list(), place.config.apps.list());
     read(&Situation {
         platform: place.terms.platform,
         app: app.as_deref(),
         now: place.clock.now(),
         last: place.client.last.borrow().clone(),
         overheard,
-        open: &[],
-        apps: &[],
+        open: &open,
+        apps: &apps,
     })
 }
 
@@ -322,6 +326,29 @@ mod tests {
         say(&world, "Type hunter2").await;
         assert_eq!(world.app.lines(), ["type \"hunter2\""]);
         assert_eq!(last_note(&world), "instant: type [redacted]");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_is_there_is_gone_to_by_its_name_alone() {
+        let world = world(json!({"mode": "drive"}));
+        world
+            .place
+            .config
+            .open
+            .set(vec!["✳ Free-fall".into(), "Invoices – Notes".into()]);
+        world.place.config.apps.set(vec!["Safari".into()]);
+        let orders = [
+            ("Vete a Dardo.", "tab \"Dardo\""),
+            ("Go to Invoices.", "tab \"Invoices\""),
+            ("Vete a Safari.", "open \"Safari\""),
+        ];
+        for (words, _) in orders {
+            say(&world, words).await;
+        }
+        assert_eq!(world.app.lines(), orders.map(|(_, line)| line));
+        assert!(world.app.heard("error").is_empty());
+        // Whom they write to is in such a name.
+        assert_eq!(last_note(&world), "instant: open \"Safari\" (ok)");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

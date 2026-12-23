@@ -96,9 +96,16 @@ pub enum Task {
 pub enum Tab {
     /// The tab or the window of that name, whichever app has it.
     Named(String),
-    /// The one at that place in the terminal, as people count them: in the one
-    /// that was used last, when another app is in front.
-    OfTheTerminal(u8),
+    /// The one at that place in the terminal: in the one that was used last,
+    /// when another app is in front.
+    OfTheTerminal(Nth),
+}
+
+/// Which of the tabs, as people count them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nth {
+    At(u8),
+    Last,
 }
 
 /// What a line does to the computer.
@@ -301,6 +308,15 @@ impl Display for Tab {
         match self {
             Tab::Named(name) => write!(f, "{}", quote(name)),
             Tab::OfTheTerminal(nth) => write!(f, "{nth}"),
+        }
+    }
+}
+
+impl Display for Nth {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Nth::At(place) => write!(f, "{place}"),
+            Nth::Last => write!(f, "last"),
         }
     }
 }

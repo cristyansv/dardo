@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dardo_lines::apps::is_terminal;
 use dardo_lines::called::{Fit, fit, plain};
-use dardo_lines::{Tab as Wanted, quote};
+use dardo_lines::{Nth, Tab as Wanted, quote};
 use dardo_protocol::{Mode, NotDone};
 use dardo_system::{App, Attribute, Handle, Process};
 
@@ -130,13 +130,16 @@ fn meant<'a>(wanted: &str, open: &'a [Open]) -> Option<(&'a App, Goal<'a>)> {
     Some((app, goal))
 }
 
-/// The tab at that place of the front window, as people count them. A window
-/// without a bar has one.
-fn at_place(nth: u8, terminal: Option<&Open>) -> Result<(&App, Goal<'_>), Refusal> {
+/// The tab at that place of the front window. A window without a bar has one.
+fn at_place(nth: Nth, terminal: Option<&Open>) -> Result<(&App, Goal<'_>), Refusal> {
     let none = |why: String| Refusal::saying(NotDone::NoTab, &why);
     let front = terminal.and_then(|Open { app, windows }| Some((app, windows.first()?)));
     let (app, front) = front.ok_or_else(|| none("no terminal has a window".into()))?;
-    let place = usize::from(nth).saturating_sub(1);
+    let counted = match nth {
+        Nth::At(nth) => usize::from(nth),
+        Nth::Last => front.tabs.len(),
+    };
+    let place = counted.saturating_sub(1);
     let tab = front.tabs.get(place);
     if tab.is_none() && (place > 0 || !front.tabs.is_empty()) {
         return Err(none(match front.tabs.len() {

@@ -7,7 +7,7 @@ use crate::pattern::fits;
 
 const NAME: &str = "dardo";
 /// What comes before a request.
-const BEFORE: [&[&str]; 17] = [
+const BEFORE: [&[&str]; 18] = [
     &["please"],
     &["hey"],
     &["ok"],
@@ -19,6 +19,7 @@ const BEFORE: [&[&str]; 17] = [
     &["vale"],
     &["venga"],
     &["bueno"],
+    &["eh"],
     &["a", "ver"],
     &["ahora"],
     &["y"],
@@ -44,7 +45,7 @@ const VERBS: [(&str, &[&str]); 42] = [
     ("actualiza", &["actualizar"]),
     ("apaga", &["apagar", "me apagas"]),
     ("aprieta", &["apretar"]),
-    ("baja", &["bajar", "bajame", "bajarme", "me bajas"]),
+    ("baja", &["bajar", "bajame", "bajamos", "bajarme", "me bajas"]),
     ("busca", &["buscar"]),
     ("cambia", &["cambiar"]),
     ("captura", &["capturar", "capturame", "me capturas"]),
@@ -77,7 +78,7 @@ const VERBS: [(&str, &[&str]); 42] = [
     ("salta", &["saltar"]),
     ("selecciona", &["seleccionar"]),
     ("silencia", &["silenciar"]),
-    ("sube", &["subir", "subeme", "subirme", "me subes"]),
+    ("sube", &["subir", "subeme", "subimos", "subirme", "me subes"]),
     ("toma", &["tomar"]),
     ("ve", &["ir", "vete", "vamos"]),
     ("vuelve", &["volver"]),
@@ -187,12 +188,13 @@ pub fn as_order<'a>(words: &[&'a str]) -> (&'a str, usize) {
     order.unwrap_or((words.first().unwrap_or(&""), 1))
 }
 
-/// The words without "a bit", and whether they had it.
+/// The words without "a bit", also when they said it twice, and whether they had
+/// it.
 pub fn without_a_bit<'a>(words: &[&'a str]) -> (Vec<&'a str>, bool) {
     let is_a_bit = |from: usize, to: usize| A_BIT.iter().any(|pattern| fits(pattern, &words[from..to]));
     let ends = |from| (from + 1..=words.len()).rev().map(move |to| (from, to));
     match (0..words.len()).flat_map(ends).find(|&(from, to)| is_a_bit(from, to)) {
-        Some((from, to)) => ([&words[..from], &words[to..]].concat(), true),
+        Some((from, to)) => (without_a_bit(&[&words[..from], &words[to..]].concat()).0, true),
         None => (words.to_vec(), false),
     }
 }
@@ -310,6 +312,7 @@ mod tests {
         for (said, rest) in [
             ("sube un poco el volumen", "sube el volumen"),
             ("turn it up a little bit", "turn it up"),
+            ("mas abajo un poquito un poquito", "mas abajo"),
             ("un poco", ""),
         ] {
             let words: Vec<&str> = said.split(' ').collect();

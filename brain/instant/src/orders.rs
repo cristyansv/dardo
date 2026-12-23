@@ -5,6 +5,7 @@ use dardo_lines::apps::is_browser;
 
 use crate::Intent;
 use crate::pattern::fits;
+use crate::tab::is_a_terminal;
 
 /// One press of a key for the sound is a sixteenth of it. Who asks for more
 /// means more than that, unless they say "a bit".
@@ -15,9 +16,7 @@ pub struct Order {
     mac: &'static str,
     /// On Windows and Linux, when they do it in every app there.
     other: Option<&'static str>,
-    /// Elsewhere the keys do something else: cmd+r runs the code in Xcode and
-    /// replies in Mail.
-    only_in_a_browser: bool,
+    only: Option<Only>,
     /// Each press is a step.
     by_step: bool,
     /// These ways and no others: "go back to the inbox" is a task, and "la
@@ -26,11 +25,20 @@ pub struct Order {
     said: &'static [&'static str],
 }
 
+/// Elsewhere the keys do something else: cmd+r runs the code in Xcode and replies
+/// in Mail.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Only {
+    InABrowser,
+    /// Or in a terminal of a Mac: on the others control+w cuts a word there.
+    WithTabs,
+}
+
 const fn anywhere(mac: &'static str, other: &'static str, said: &'static [&'static str]) -> Order {
     Order {
         mac,
         other: Some(other),
-        only_in_a_browser: false,
+        only: None,
         by_step: false,
         said,
     }
@@ -38,7 +46,14 @@ const fn anywhere(mac: &'static str, other: &'static str, said: &'static [&'stat
 
 const fn in_a_browser(mac: &'static str, other: &'static str, said: &'static [&'static str]) -> Order {
     Order {
-        only_in_a_browser: true,
+        only: Some(Only::InABrowser),
+        ..anywhere(mac, other, said)
+    }
+}
+
+const fn with_tabs(mac: &'static str, other: &'static str, said: &'static [&'static str]) -> Order {
+    Order {
+        only: Some(Only::WithTabs),
         ..anywhere(mac, other, said)
     }
 }
@@ -96,7 +111,7 @@ const ORDERS: &[Order] = &[
             "recarga|refresca|actualiza la|esta pagina",
         ],
     ),
-    in_a_browser(
+    with_tabs(
         "cmd+t",
         "control+t",
         &[
@@ -112,13 +127,12 @@ const ORDERS: &[Order] = &[
             "abre un nuevo tab",
         ],
     ),
-    in_a_browser(
+    with_tabs(
         "cmd+w",
         "control+w",
         &[
             "close [the|this] [current] tab",
-            "cierra [la|esta] pestana [actual]",
-            "cierra [el|este] tab",
+            "cierra [la|esta|el|este] pestana|tab|tap [actual]",
         ],
     ),
     anywhere(
@@ -341,14 +355,13 @@ pub fn named(words: &[&str], little: bool) -> Option<&'static Order> {
 impl Order {
     /// `None`: in this app the keys do not do it.
     pub fn press(&self, platform: Platform, app: Option<&str>, little: bool) -> Option<Intent> {
-        if self.only_in_a_browser && !app.is_some_and(is_browser) {
+        let is_mac = platform == Platform::Macos;
+        let is_there =
+            |only| app.is_some_and(|app| is_browser(app) || only == Only::WithTabs && is_mac && is_a_terminal(app));
+        if !self.only.is_none_or(is_there) {
             return None;
         }
-        let keys = if platform == Platform::Macos {
-            self.mac
-        } else {
-            self.other?
-        };
+        let keys = if is_mac { self.mac } else { self.other? };
         Some(match self.by_step {
             true => by_steps(keys, little),
             false => Intent::Press(keys.into()),

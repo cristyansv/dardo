@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use dardo_lines::Tab as Wanted;
+use dardo_lines::{Nth, Tab as Wanted};
 
 use super::*;
 
@@ -72,7 +72,10 @@ impl World {
     }
 
     fn counts_to(&mut self, nth: u8) -> Result<Done, Refusal> {
-        self.run(Order::Tab(Wanted::OfTheTerminal(nth)), &everywhere(Mode::Drive))
+        self.run(
+            Order::Tab(Wanted::OfTheTerminal(Nth::At(nth))),
+            &everywhere(Mode::Drive),
+        )
     }
 
     fn drives_to(&mut self, name: &str) -> Result<Done, Refusal> {
@@ -410,6 +413,19 @@ fn a_tab_without_a_name_is_counted_as_well() {
     let (mut world, tabs) = terminal(&["ana", "", "vim"]);
     assert!(world.counts_to(3).is_ok());
     assert_eq!(tabs[2].done(), ["AXPress"]);
+}
+
+#[test]
+fn the_last_tab_needs_no_counting() {
+    let last = Order::Tab(Wanted::OfTheTerminal(Nth::Last));
+    let (mut world, tabs) = terminal(&["ana", "zsh", "zsh"]);
+    assert!(world.run(last.clone(), &everywhere(Mode::Drive)).is_ok());
+    let pressed: Vec<usize> = tabs.iter().map(|tab| tab.done().len()).collect();
+    assert_eq!(pressed, [0, 0, 1]);
+    // A window without a bar is the last one, too.
+    let (mut world, _) = terminal(&[]);
+    assert!(world.run(last, &everywhere(Mode::Drive)).is_ok());
+    assert_eq!(world.front(), Some(MUSIC));
 }
 
 /// All have one name, so it is known by its place.

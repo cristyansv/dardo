@@ -188,7 +188,7 @@ mod tests {
     }
 
     /// What the model is told, and the lines that ran by the time it answers.
-    async fn first_step(terms: serde_json::Value, words: &str) -> (String, Vec<String>) {
+    async fn first_step(terms: serde_json::Value, open: &[&str], words: &str) -> (String, Vec<String>) {
         let slow = Reply {
             before_first: Duration::from_secs(1),
             ..Reply::from("DONE")
@@ -197,6 +197,11 @@ mod tests {
         let model = ScriptedModel::new([slow]);
         world.services.kept.replace(Some(model.clone()));
         world.app.apps.replace(vec!["Safari"]);
+        world
+            .place
+            .config
+            .open
+            .set(open.iter().map(|name| (*name).into()).collect());
         ask(&world, typed(words)).await;
         (model.prompt(0), world.app.lines())
     }
@@ -204,7 +209,7 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn an_app_opens_while_the_model_reads_the_request() {
         let terms = || json!({"mode": "drive", "capabilities": ["ax.app"]});
-        let (told, lines) = first_step(terms(), "Abre Safari y busca vuelos a Roma").await;
+        let (told, lines) = first_step(terms(), &[], "Abre Safari y busca vuelos a Roma").await;
         assert_eq!(lines, ["open \"Safari\""]);
         assert!(told.contains("runs already: open \"Safari\"."), "{told}");
         for (terms, words) in [
@@ -215,7 +220,31 @@ mod tests {
             // The app cannot say what there is.
             (json!({"mode": "drive"}), "Abre Safari y busca vuelos a Roma"),
         ] {
-            let (told, lines) = first_step(terms, words).await;
+            let (told, lines) = first_step(terms, &[], words).await;
+            assert!(lines.is_empty() && !told.contains("runs already"), "{words}: {told}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_tab_comes_to_the_front_while_the_model_reads_the_request() {
+        let terms = || json!({"mode": "drive", "capabilities": ["ax.app"]});
+        let open = &["✳ dardo"][..];
+        for words in [
+            "Vete a Dardo y dile que siga",
+            "Vete a la pestaña de Dardo y dile que siga",
+        ] {
+            let (told, lines) = first_step(terms(), open, words).await;
+            assert_eq!(lines, ["tab \"Dardo\""], "{words}");
+            assert!(told.contains("runs already: tab \"Dardo\"."), "{told}");
+            assert!(!told.contains('✳'), "what else is open is nobody's business: {told}");
+        }
+        for (open, words) in [
+            (&[][..], "Vete a la pestaña de Dardo y dile que siga"),
+            (open, "Vete a la pestaña de Audio y dile que siga"),
+            // Its place is not known, nor whether there are so many.
+            (open, "Vete al tab dos y dile que siga"),
+        ] {
+            let (told, lines) = first_step(terms(), open, words).await;
             assert!(lines.is_empty() && !told.contains("runs already"), "{words}: {told}");
         }
     }

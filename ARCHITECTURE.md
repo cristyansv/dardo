@@ -21,15 +21,19 @@ may run, and checks what came of it.
 ## What happens with a request
 
 1. The app sends what the user wrote, or their voice while they hold the key.
-   `speech` makes text of it.
+   `speech` makes text of it. The names in it are known by then: the user's own
+   words, their apps, and the tabs and windows that are open, which the app reads
+   in the moment they begin to talk. They are in memory only (`Config::open`).
 2. "Next song", "turn it down a bit" and other words that say it all need no
-   model, in English or Spanish: `instant` makes lines of them.
+   model, in English or Spanish: `instant` makes lines of them. "Go to Invoices"
+   is one of them while something is called so.
 3. In Live, and for what is asked in Drive, `live` lets Claude Code write the
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in
    `click @"New note"`, and is looked for once the screen stands still. Claude
-   sees the screen again only where the next step depends on it. An app that the
-   request begins with ("open Notes and ...") opens while Claude reads the rest.
+   sees the screen again only where the next step depends on it. The app or the
+   tab that the request begins with ("open Notes and ...", "go to Invoices and
+   ...") comes up while Claude reads the rest.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
    Without internet it is asked once that is back, with all they said until then.

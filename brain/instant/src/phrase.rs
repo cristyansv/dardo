@@ -5,7 +5,7 @@ use std::iter;
 use dardo_kernel::Platform;
 use dardo_lines::keys::{combo, joined};
 use dardo_lines::links::link_error;
-use dardo_lines::{MAX_TYPED, Tab};
+use dardo_lines::{MAX_TYPED, Nth, Tab};
 use dardo_text::text::{len, lower, split, strip};
 use dardo_text::unicode::without_marks;
 
@@ -68,7 +68,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if let Some(nth) = number_alone(without_stutter(bare.words)) {
         // It may be the rest of a text that waits.
         let is_a_tab = is_mac && !bare.asks && !last.is_some_and(Last::waits);
-        return is_a_tab.then_some(Intent::Tab(Tab::OfTheTerminal(nth)));
+        return is_a_tab.then_some(Intent::Tab(Tab::OfTheTerminal(Nth::At(nth))));
     }
     // "Okay, pause" is, and so is "okay, send it" unless a text waits for that.
     let is_for_anybody = situation.overheard && bare.is_for_anybody();
@@ -92,8 +92,8 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let after_the_verb = |text| (0..taken).fold(text, |text, _| split_first(text).1);
     let rest = after_the_verb(request);
     match verb {
-        // "Para la música" is also "for the music".
-        "para" if situation.overheard => return None,
+        // "Para la música" is also "for the music", and "para abajo" is a way.
+        "para" if situation.overheard && !matches!(words[1..], ["abajo" | "arriba", ..]) => return None,
         // Of all keys, people say only Return to an open microphone.
         "press" if !situation.overheard => return chord(rest, situation.platform).map(Intent::Press),
         _ => {}

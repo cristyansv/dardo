@@ -9,7 +9,8 @@ use std::thread::{self, JoinHandle};
 
 use dardo_app::{Guard, Running};
 use dardo_eyes::{Eyes, Options, Seen, Sight};
-use dardo_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
+use dardo_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance, names_open_now};
+use dardo_kernel::config::Words;
 use dardo_system::{Desk, Internet, OwnWindows};
 use dardo_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
@@ -94,6 +95,11 @@ impl dardo_app::Mac for Mac {
 
     fn apps(&self) -> Vec<String> {
         dardo_hands::installed_apps()
+    }
+
+    fn read_open(&self, into: &Words) {
+        let (desk, into) = (self.desk.clone(), into.clone());
+        thread::spawn(move || into.set(names_open_now(&*desk, None)));
     }
 
     fn clicks(&self) -> u32 {

@@ -9,6 +9,7 @@ mod engine;
 mod language;
 mod spelling;
 mod store;
+mod titles;
 
 use dardo_kernel::config::Words;
 use dardo_kernel::speech::Samples;
@@ -19,6 +20,7 @@ use futures_util::future::LocalBoxFuture;
 pub use catalog::{HOW_TO_GET_ONE, MODELS, NoSuchModel, SpeechModel, find};
 use spelling::as_the_user_writes;
 pub use store::{Store, StoreError};
+use titles::said_of;
 
 /// Speech-to-text by a model on this computer.
 pub struct OnDevice {
@@ -27,6 +29,7 @@ pub struct OnDevice {
     languages: Vec<&'static str>,
     words: Words,
     apps: Words,
+    open: Words,
 }
 
 /// What is known of the user before they talk.
@@ -36,7 +39,7 @@ struct Hints {
     /// Codes of the languages they may be speaking. Empty: the model has to
     /// find out.
     languages: Vec<&'static str>,
-    /// Their own words, as they write them.
+    /// What they may say: their own words, and the names of what is open.
     words: Vec<String>,
     /// The names of the apps on this computer.
     apps: Vec<String>,
@@ -50,13 +53,16 @@ impl OnDevice {
             languages: language::choose(model, &config.stt_language, &config.env),
             words: config.words.clone(),
             apps: config.apps.clone(),
+            open: config.open.clone(),
         }
     }
 
     fn hints(&self) -> Hints {
+        let mut words = self.words.list();
+        words.extend(said_of(&self.open.list()));
         Hints {
             languages: self.languages.clone(),
-            words: self.words.list(),
+            words,
             apps: self.apps.list(),
         }
     }
@@ -72,9 +78,8 @@ impl Recognizer for OnDevice {
     }
 
     fn transcribe(&self, samples: Samples, rate: u32) -> LocalBoxFuture<'_, Result<String, SpeechError>> {
-        let hints = self.hints();
+        let (hints, words) = (self.hints(), self.words.list());
         async move {
-            let words = hints.words.clone();
             let text = engine::transcribe(self.model, &self.store, samples, rate, hints).await?;
             Ok(as_the_user_writes(&text, &words))
         }
@@ -88,6 +93,18 @@ mod tests {
 
     use super::*;
     use crate::testing::recorded;
+
+    #[test]
+    fn what_is_open_when_they_begin_to_talk_is_listened_for() {
+        let config = Config {
+            words: Words::from(vec!["RevenueCat".to_owned()]),
+            ..Config::default()
+        };
+        let speech = OnDevice::new(&MODELS[0], &config);
+        assert_eq!(speech.hints().words, ["RevenueCat"]);
+        config.open.set(vec!["Invoices – Notes".into()]);
+        assert_eq!(speech.hints().words, ["RevenueCat", "Invoices", "Notes"]);
+    }
 
     /// `cargo test -p dardo-speech -- --ignored`
     #[tokio::test]
