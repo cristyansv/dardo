@@ -38,6 +38,20 @@ async fn on_a_call() -> World {
     world
 }
 
+/// "Join my meeting": what they asked for makes the call.
+async fn joins_a_meeting() -> World {
+    let world = World::hearing().await;
+    talks(&world, true).await;
+    talks(&world, false).await;
+    words(&world, "user", "Join my meeting").await;
+    world.label("Working").await;
+    others_are(&world, &["Zoom"]).await;
+    pass(&world, 500).await;
+    assert!(!world.sound.is_open() && world.brain().heard().is_empty());
+    world.brain().voice();
+    world
+}
+
 /// What the menu says of it.
 fn waits(world: &World) -> Option<String> {
     match world.view().talk {
@@ -244,22 +258,9 @@ async fn on_a_call_they_can_hold_the_keys() {
     assert!(waits(&world).is_some(), "it goes on after the call");
 }
 
-/// "Join my meeting": what they asked for makes the call.
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn what_it_does_goes_on_when_a_call_begins() {
-    let asks = async || {
-        let world = World::hearing().await;
-        talks(&world, true).await;
-        talks(&world, false).await;
-        words(&world, "user", "Join my meeting").await;
-        world.label("Working").await;
-        others_are(&world, &["Zoom"]).await;
-        pass(&world, 500).await;
-        assert!(!world.sound.is_open() && world.brain().heard().is_empty());
-        world.brain().voice();
-        world
-    };
-    let world = asks().await;
+    let world = joins_a_meeting().await;
     assert_eq!(world.view().status(), Status::Working);
     // It thinks between two steps.
     for (label, status) in [("Listening", Status::Ready), ("Working", Status::Working)] {
@@ -268,7 +269,8 @@ async fn what_it_does_goes_on_when_a_call_begins() {
         assert_eq!((world.view().status(), waits(&world).is_some()), (status, true));
     }
     world.label("Listening").await;
-    assert_eq!(&*world.scene().pill, "", "nobody hears them");
+    let seen = world.scene();
+    assert_eq!((&*seen.pill, seen.voice), ("", 0.0), "nobody hears them");
     assert!(world.brain().heard().is_empty());
     words(&world, "agent", "").await;
     assert!(
@@ -277,28 +279,40 @@ async fn what_it_does_goes_on_when_a_call_begins() {
     );
 
     // The call was over before.
-    let world = asks().await;
+    let world = joins_a_meeting().await;
     others_are(&world, &[]).await;
     pass(&world, 1000).await;
     world.speak(&[7]).await;
     assert!(world.brain().voice().ends_with(&[7]) && world.brain().heard().is_empty());
 
-    // They have more to say to it.
-    let world = asks().await;
-    control_twice(&world).await;
-    world.speak(&[7]).await;
-    assert!(world.brain().voice().ends_with(&[7]) && world.brain().heard().is_empty());
-    assert_eq!((waits(&world), says(&world).as_deref()), (None, Some("Listening")));
-
     // They said "mute" as the last thing before it.
-    let world = asks().await;
+    let world = joins_a_meeting().await;
     world.say("live.state", json!({"on": false, "muted": true})).await;
     assert!(!world.view().settings.live);
 
     // What they say to somebody else would be a part of it.
-    let world = asks().await;
+    let world = joins_a_meeting().await;
     talks(&world, true).await;
     assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
+}
+
+/// The keys alone would begin something new, and end that.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn while_it_works_on_a_call_they_can_say_more_of_that() {
+    for holds in [false, true] {
+        let world = joins_a_meeting().await;
+        match holds {
+            true => world.wish(Wish::Talk(true)).await,
+            false => control_twice(&world).await,
+        }
+        world.speak(&[7]).await;
+        assert!(world.brain().voice().ends_with(&[7]), "holds them: {holds}");
+        if holds {
+            world.let_go().await;
+        }
+        assert!(world.sound.is_open() && world.brain().heard().is_empty());
+        assert_eq!((waits(&world), says(&world).as_deref()), (None, Some("Listening")));
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -312,6 +326,21 @@ async fn what_is_missing_anyway_comes_first() {
     assert_eq!(view.talk, Talk::LiveStarts);
     assert_eq!(view.live_waits.unwrap().short, "Live waits for its speech model");
     assert_eq!(says(&world), None, "it could not listen after that");
+}
+
+/// Who begins a call may take another device, and the microphone goes with
+/// that.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_it_lost_is_no_news_on_a_call() {
+    let world = World::hearing().await;
+    world.sound.tell(Heard::Lost("it was unplugged".into()));
+    others_are(&world, &["Zoom"]).await;
+    assert!(world.view().live_waits.is_some());
+    pass(&world, 60_000).await;
+    let view = world.view();
+    assert_eq!((view.status(), view.live_waits), (Status::Ready, None));
+    assert_eq!(waits(&world).as_deref(), Some("Zoom uses the microphone"));
+    assert_eq!(world.sound.opened.borrow().len(), 1, "nobody looks for it now");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

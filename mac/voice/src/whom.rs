@@ -98,6 +98,9 @@ mod tests {
         for program in [
             "/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd",
             "/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd_system",
+            "/System/Library/PrivateFrameworks/SpeechRecognitionCore.framework/XPCServices/\
+             com.apple.SpeechRecognitionCore.speechrecognitiond.xpc/Contents/MacOS/\
+             com.apple.SpeechRecognitionCore.speechrecognitiond",
             "/usr/libexec/historicalaudiod",
             "/usr/libexec/micactivityd",
             "/System/Library/ExtensionKit/Extensions/Sound.appex/Contents/MacOS/Sound",
