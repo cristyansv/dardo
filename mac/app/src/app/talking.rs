@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use freefall_data::Lack;
 use freefall_protocol::Label;
+use freefall_protocol::media::RATE;
 use freefall_stage::Touch;
 use freefall_voice::{Access, Permission};
 use tokio::time::Instant;
@@ -16,6 +17,10 @@ use crate::show::now;
 
 /// Keys that go up so soon were not held.
 const TAP: Duration = Duration::from_millis(300);
+/// As much sound as a microphone gives at once, in samples.
+const CHUNK: usize = RATE as usize / 50;
+/// So many of them without a voice, and whatever somebody was saying is over: three seconds.
+const SILENCE: usize = 150;
 
 impl App {
     pub(super) fn talk(&mut self, on: bool) {
@@ -157,9 +162,13 @@ impl App {
             News::Silent if self.begins_live() => {
                 // One that Live tries only is lost in a moment.
             }
-            News::Silent => self.is_not_heard("No microphone audio"),
+            News::Silent => {
+                self.falls_silent();
+                self.is_not_heard("No microphone audio");
+            }
             News::Shut => {
                 self.greets = is_live;
+                self.falls_silent();
                 self.is_not_heard(&lid_is_closed().short);
             }
             News::Said(said) => {
@@ -181,6 +190,14 @@ impl App {
                     format!("The microphone stopped: {why}."),
                 ));
             }
+        }
+    }
+
+    /// No sound comes any more. The brain would wait for the end of what they were saying: it knows only by the sound
+    /// that time goes by.
+    fn falls_silent(&self) {
+        if let Some(open) = self.open.as_ref().filter(|_| self.live.is_on()) {
+            (0..SILENCE).for_each(|_| open.session.hear(&[0; CHUNK]));
         }
     }
 

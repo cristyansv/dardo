@@ -156,12 +156,38 @@ async fn behind_a_closed_lid_it_says_that_it_cannot_hear_them() {
     assert!(!heard.iter().any(begins_or_ends), "{heard:?}");
 }
 
+/// Their headset went back into its case while they spoke, and the brain waited for the rest of the word for hours.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_are_saying_ends_where_the_sound_does() {
+    let world = World::hearing().await;
+    let silence = Some(3 * 24_000);
+    let silent = |world: &World| {
+        let voice = world.brain().voice();
+        voice.iter().all(|sample| *sample == 0).then_some(voice.len())
+    };
+    world.speak(&[1]).await;
+    assert_eq!(silent(&world), None);
+    world.sound.tell(Heard::Shut);
+    settle().await;
+    assert_eq!(silent(&world), silence);
+
+    world.speak(&[1]).await;
+    assert_eq!(silent(&world), None);
+    sleep(Duration::from_secs(1)).await;
+    settle().await;
+    assert_eq!(silent(&world), Some(0), "it may only be late");
+    sleep(Duration::from_secs(2)).await;
+    settle().await;
+    assert_eq!(silent(&world), silence);
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn with_the_talk_keys_they_hear_of_a_closed_lid_too() {
     let world = World::ready().await;
     world.wish(Wish::Talk(true)).await;
     world.sound.tell(Heard::Shut);
     settle().await;
+    assert!(world.brain().voice().is_empty(), "it ends when they let go");
     assert_eq!(world.scene().pill, "I can't hear you: the lid is closed");
     assert_eq!(world.view().status(), Status::Starting);
     world.let_go().await;
