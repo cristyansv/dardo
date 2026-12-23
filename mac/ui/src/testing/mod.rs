@@ -6,7 +6,7 @@ pub mod samples;
 
 use freefall_app::{Settings, Wish};
 
-use crate::page::{Control, Keys, Kind, Page, Row};
+use crate::page::{Control, Keys, Kind, Page, Row, Seconds};
 
 pub use crate::app::App;
 pub use crate::draw::{Act, Floor, Lie, List, Sheet};
@@ -98,6 +98,20 @@ impl Page {
         match self.control(name) {
             Kind::Switch { turn, .. } => turn.run(on, own),
             _ => panic!("{name:?} is no switch"),
+        }
+    }
+
+    pub fn seconds(&self, name: &str) -> Seconds {
+        match self.control(name) {
+            Kind::Seconds { seconds, .. } => *seconds,
+            _ => panic!("{name:?} has no seconds"),
+        }
+    }
+
+    pub fn set(&self, name: &str, seconds: u8, own: &mut Own) {
+        match self.control(name) {
+            Kind::Seconds { set, .. } => set.run(seconds, own),
+            _ => panic!("{name:?} has no seconds"),
         }
     }
 

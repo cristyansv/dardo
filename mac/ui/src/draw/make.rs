@@ -11,6 +11,7 @@ use super::drawn::Drawn;
 use super::faces::{Face, HEIGHT};
 use super::field;
 use super::menu::Menu;
+use super::stepper::Stepper;
 use super::target::Target;
 use super::well::Well;
 use crate::page::{Kind, Look};
@@ -46,6 +47,7 @@ pub fn make(kind: &Kind, room: Option<f64>, target: &Retained<Target>, mtm: Main
             let menu = Menu::new(target, mtm);
             menu.into_super().into_super().into_super().into_super()
         }
+        Kind::Seconds { seconds, .. } => Stepper::new(*seconds, target, mtm).into_super().into_super(),
         Kind::Time(_) => Drawn::new(NSSize::new(LINE, HEIGHT), 0.0, mtm).into_super(),
         Kind::Dart => dart(NSSize::new(DART, DART + 2.0 * LIFT), mtm).into_super(),
     }

@@ -12,6 +12,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSObjectProtocol};
 
+use super::stepper::Stepper;
 use crate::own::Own;
 use crate::page::{Do, Kind};
 
@@ -40,6 +41,9 @@ define_class!(
             if let Kind::Button { press, .. } = kind {
                 return self.run(press, ());
             }
+            if let (Kind::Seconds { set, .. }, Some(stepper)) = (&kind, sender.downcast_ref::<Stepper>()) {
+                return self.run(set.clone(), stepper.seconds());
+            }
             let Some(button) = sender.downcast_ref::<NSButton>() else { return };
             let menu = button.downcast_ref::<NSPopUpButton>();
             match kind {
@@ -50,7 +54,7 @@ define_class!(
                     self.run(choose, place.unwrap_or(usize::MAX));
                 }
                 // Its delegate hears of a field, and nobody touches the rest.
-                Kind::Button { .. } | Kind::Field { .. } | Kind::Time(_) | Kind::Dart => {}
+                Kind::Button { .. } | Kind::Seconds { .. } | Kind::Field { .. } | Kind::Time(_) | Kind::Dart => {}
             }
         }
     }

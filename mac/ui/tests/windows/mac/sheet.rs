@@ -26,14 +26,14 @@ const FLOOR: Floor = Floor {
 };
 
 /// A sheet in a window, and what its controls changed.
-struct Shown {
-    sheet: Sheet,
-    window: OffScreen,
-    own: Rc<RefCell<Own>>,
+pub struct Shown {
+    pub sheet: Sheet,
+    pub window: OffScreen,
+    pub own: Rc<RefCell<Own>>,
 }
 
 impl Shown {
-    fn new(page: Page, mtm: MainThreadMarker) -> Shown {
+    pub fn new(page: Page, mtm: MainThreadMarker) -> Shown {
         let own = Rc::new(RefCell::new(Own::default()));
         let act = {
             let own = own.clone();
@@ -47,7 +47,7 @@ impl Shown {
         Shown { sheet, window, own }
     }
 
-    fn named<T: DowncastTarget>(&self, name: &str) -> Retained<T> {
+    pub fn named<T: DowncastTarget>(&self, name: &str) -> Retained<T> {
         look::named(self.sheet.view(), name)
     }
 }

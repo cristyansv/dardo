@@ -3,6 +3,7 @@ mod hotkeys;
 mod list;
 mod look;
 mod run;
+mod seconds;
 mod sheet;
 mod speed;
 mod stage;
@@ -36,6 +37,14 @@ const TESTS: &[Test] = tests! {
         more_of_a_row_is_the_help_of_what_one_uses_in_it
         every_note_ends_at_the_edge
         every_control_has_a_name_to_be_spoken;
+    seconds:
+        a_click_on_a_sign_takes_a_second_away_or_adds_one
+        the_arrows_set_the_seconds_and_other_keys_go_on
+        voice_over_says_the_seconds_and_sets_them
+        who_reads_from_the_right_has_more_at_the_left
+        a_sign_that_leads_nowhere_is_grey
+        both_signs_are_sharp_also_with_few_pixels
+        the_seconds_stay_as_the_user_set_them_until_there_is_news;
     list:
         a_long_list_makes_only_the_rows_one_sees
         a_row_that_is_chosen_tells_the_page_and_no_other_does

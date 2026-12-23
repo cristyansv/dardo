@@ -211,9 +211,19 @@ impl Button {
 
 /// It hears when the pointer comes and goes.
 pub fn watch(view: &NSView) {
+    track(view, NSTrackingAreaOptions::empty());
+}
+
+/// And each time that it moves meanwhile.
+pub fn watch_closely(view: &NSView) {
+    track(view, NSTrackingAreaOptions::MouseMoved);
+}
+
+fn track(view: &NSView, more: NSTrackingAreaOptions) {
     let options = NSTrackingAreaOptions::MouseEnteredAndExited
         | NSTrackingAreaOptions::ActiveInActiveApp
-        | NSTrackingAreaOptions::InVisibleRect;
+        | NSTrackingAreaOptions::InVisibleRect
+        | more;
     // SAFETY: the owner takes these events, and it lives as long as its area.
     // Nothing goes with them.
     let area = unsafe {

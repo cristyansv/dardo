@@ -36,8 +36,9 @@ What counts, above all:
 - **Whoever talks.** With Live on, everything that the microphone hears goes to
   Claude as words, and a picture of the screen can go along with them or ahead of
   them, when somebody begins to talk. Mute it for a call.
-- **Your silence.** What you did not ask for is on the screen for three seconds,
-  and then it happens, unless you say anything but a yes or thanks. Who does not
+- **Your silence.** What you did not ask for is on the screen for three seconds, or
+  as many as you chose in the settings, and then it happens, unless you say anything
+  but a yes or thanks. With the countdown turned off it happens at once. Who does not
   look does not see it, and while the screen is locked nobody can: then it waits
   for a yes. Money you never spoke of waits for a yes, and so do what
   another program asks for and a text that hides a command: letters spelled in

@@ -29,6 +29,8 @@ pub const PRESSED: [Shade; 3] = [
     Shade(brand::INK, [0.12, 0.17]),
     Shade(brand::INK, [0.18, 0.24]),
 ];
+/// So much ink is left of what cannot be pressed now.
+pub const DISABLED: f64 = 0.4;
 /// What words and controls lie on together.
 pub const PLATE: Shade = Shade([0xFFFFFF; 2], [0.66, 0.06]);
 /// Where one writes, and where something slides.

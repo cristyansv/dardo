@@ -22,6 +22,7 @@ mod plates;
 mod row;
 mod shapes;
 mod sheet;
+mod stepper;
 mod symbols;
 mod target;
 mod well;

@@ -7,7 +7,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::dart;
 use super::keys;
-use super::look::{INK, KNOB, ON_INK, PALE, PRESSED, SHADOW, Shade, Theme, lit};
+use super::look::{DISABLED, INK, KNOB, ON_INK, PALE, PRESSED, SHADOW, Shade, Theme, lit};
 use super::marks::BEFORE;
 use super::shapes::{area, blend, capsule, fill, glowing, plate, rim, within};
 use super::symbols::{put, symbol};
@@ -159,7 +159,7 @@ impl Face {
     pub fn draw(self, whole: NSRect, on: &On, state: State) {
         let setting = self.setting();
         let write = |words: &str, ink: Shade, room: NSRect| {
-            let ink = if state.is_enabled { ink } else { ink.faded(0.4) };
+            let ink = if state.is_enabled { ink } else { ink.faded(DISABLED) };
             setting.inked(ink).write(words, room, state.theme);
         };
         let pad = self.pad();
@@ -171,10 +171,7 @@ impl Face {
         );
         match self {
             Face::Plain | Face::Choice => {
-                fill(&capsule(whole), state.ground().unwrap_or(PRESSED[0]));
-                if state.theme.is_strong {
-                    rim(whole, capsule, &[INK, INK], 0.0, 1.0);
-                }
+                pill(whole, state.ground().unwrap_or(PRESSED[0]), state.theme);
                 let room = if self == Face::Choice { others(inside) } else { inside };
                 write(&on.words, setting.ink, room);
             }
@@ -227,6 +224,14 @@ impl Face {
             }
             Face::Switch => switch(whole, state),
         }
+    }
+}
+
+/// What words lie on that one can press.
+pub fn pill(whole: NSRect, shade: Shade, theme: Theme) {
+    fill(&capsule(whole), shade);
+    if theme.is_strong {
+        rim(whole, capsule, &[INK, INK], 0.0, 1.0);
     }
 }
 
