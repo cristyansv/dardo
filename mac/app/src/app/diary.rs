@@ -27,7 +27,7 @@ pub(super) struct Noted {
 }
 
 /// How each of them is. `None`: there is nothing to say about it.
-type Lines = [Option<String>; 8];
+type Lines = [Option<String>; 9];
 
 impl App {
     pub(super) fn begin_diary(&mut self) {

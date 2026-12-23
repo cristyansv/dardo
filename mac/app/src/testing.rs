@@ -449,8 +449,7 @@ pub struct FakeSound {
     /// Which microphones were opened.
     pub opened: RefCell<Vec<Option<String>>>,
     others: RefCell<Vec<String>>,
-    /// Who wants to know them, and whether they still do.
-    asks: RefCell<Option<(UnboundedSender<Vec<String>>, Weak<()>)>>,
+    asks: RefCell<Option<Asks>>,
     pub played: RefCell<Vec<i16>>,
     pub read: RefCell<Vec<String>>,
     pub hushed: Cell<usize>,
@@ -458,6 +457,12 @@ pub struct FakeSound {
     pub words: RefCell<Option<String>>,
     /// It takes a moment for that.
     pub is_slow: Cell<bool>,
+}
+
+/// Who wants to know the others, and whether they still do.
+struct Asks {
+    told: UnboundedSender<Vec<String>>,
+    running: Weak<()>,
 }
 
 /// Its last sound has come when it closes.
@@ -487,8 +492,8 @@ impl FakeSound {
     /// These apps use a microphone from now on, and no other.
     pub fn others_are(&self, names: &[&str]) {
         self.others.replace(names.iter().map(|name| name.to_string()).collect());
-        if let Some((told, _)) = &*self.asks.borrow() {
-            let _ = told.send(self.others.borrow().clone());
+        if let Some(asks) = &*self.asks.borrow() {
+            let _ = asks.told.send(self.others.borrow().clone());
         }
     }
 
@@ -500,7 +505,7 @@ impl FakeSound {
     /// Somebody still wants to know them.
     pub fn is_asked(&self) -> bool {
         let asks = self.asks.borrow();
-        asks.as_ref().is_some_and(|(_, running)| running.strong_count() > 0)
+        asks.as_ref().is_some_and(|asks| asks.running.strong_count() > 0)
     }
 }
 
@@ -518,9 +523,13 @@ impl Sound for FakeSound {
 
     fn others(&self) -> (Running, UnboundedReceiver<Vec<String>>) {
         let (told, others) = unbounded_channel();
-        let running = Rc::new(());
         told.send(self.others.borrow().clone()).unwrap();
-        self.asks.replace(Some((told, Rc::downgrade(&running))));
+        let running = Rc::new(());
+        let asks = Asks {
+            told,
+            running: Rc::downgrade(&running),
+        };
+        self.asks.replace(Some(asks));
         (Box::new(running), others)
     }
 
