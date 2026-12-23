@@ -71,11 +71,14 @@ impl History {
 
     /// What to tell the model now. `all`: it remembers nothing.
     pub fn next_message(&mut self, all: bool) -> String {
-        let (new, misled) = (take(&mut self.new), take(&mut self.misled));
+        let new = take(&mut self.new);
         self.waits = false;
         if all {
+            self.misled = false;
             return self.whole();
         }
+        // It comes with the words that set it right.
+        let misled = new > 0 && take(&mut self.misled);
         let new = self.messages.iter().rev().take(new).rev().map(|m| m.content.as_str());
         misled
             .then_some(CORRECTION)
@@ -135,6 +138,7 @@ mod tests {
         assert_eq!(history.next_message(false), "open the");
         history.wrote("LOOK");
         history.take_back();
+        assert_eq!(history.next_message(false), "", "they still talk");
         history.suppose();
         history.tell("open the mail");
         history.settle();

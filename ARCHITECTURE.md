@@ -34,6 +34,8 @@ may run, and checks what came of it.
    sees the screen again only where the next step depends on it. The app or the
    tab that the request begins with ("open Notes and ...", "go to Invoices and
    ...") comes up while Claude reads the rest.
+   A pause does not end a request. Until something came of it, what the user says
+   next is a part of it: Claude is asked again, with all the words as one request.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
    Without internet it is asked once that is back, with all they said until then.

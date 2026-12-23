@@ -75,6 +75,9 @@ pub struct Mind {
     reply: RefCell<Reply>,
     /// An order that needs no model is under way.
     ordered: bool,
+    /// Something was done for the request before the reply under way, or they
+    /// heard that it waits.
+    has_begun: bool,
     sight: Sight,
 }
 
@@ -160,6 +163,7 @@ impl Mind {
             most_steps,
             reply: RefCell::default(),
             ordered: false,
+            has_begun: false,
             sight: Sight::default(),
         }
     }
@@ -210,6 +214,7 @@ impl Mind {
         sure: &SetOnce<()>,
     ) -> Option<News> {
         self.sight.hears(&self.eyes, look && order.is_none());
+        self.has_begun = self.history.waits;
         if let Some(order) = order {
             sure.wait().await;
             self.tools.make_room().await;
@@ -228,6 +233,7 @@ impl Mind {
                     return self.answer(request, look, sure).await.problem().map(News::Failed);
                 }
             };
+            self.has_begun = true;
             self.history.tell(format!("[Dardo note] {note}"));
             if !self.history.waits {
                 return told.map(News::Says);
@@ -356,6 +362,7 @@ impl Mind {
         if unless(self.online.comes(), is_gone).await.is_err() {
             return;
         }
+        self.has_begun = true;
         if !replace(&mut self.history.waits, true) && is_new {
             self.tools.say(OFFLINE);
         }
@@ -451,6 +458,20 @@ impl Mind {
         self.ordered || commands.any(|(line, outcome)| *outcome == Some(Outcome::new(line, false, BROKEN_OFF)))
     }
 
+    /// Whether nothing came of the request so far: no line of it began.
+    pub fn did_nothing(&self) -> bool {
+        let reply = self.reply.borrow();
+        let is_new = |(_, outcome): &(String, Option<Outcome>)| outcome.is_none();
+        !self.has_begun && !self.ordered && reply.commands.iter().all(is_new)
+    }
+
+    /// Nothing came of what they said, and it was not all: it is as if the model
+    /// had not been asked.
+    pub fn take_back(&mut self) {
+        self.reply.take();
+        self.history.take_back();
+    }
+
     /// The work was dropped where it was. `why`: for the model, of what had
     /// not begun. The last line had not either if it was waiting for a yes.
     pub fn break_off(&mut self, why: &str, was_waiting: bool) {
@@ -472,6 +493,7 @@ impl Mind {
     /// say of the commands that did not begin.
     fn close(&mut self, why: &str) -> Reply {
         let mut reply = self.reply.take();
+        self.has_begun |= reply.commands.iter().any(|(_, outcome)| outcome.is_some());
         if !reply.written.is_empty() {
             self.history.wrote(&reply.written);
         }
