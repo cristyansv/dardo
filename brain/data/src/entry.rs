@@ -34,6 +34,14 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     pub ms: Times,
+    /// So long it was from when they began to talk until a model got their
+    /// words, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talk_ms: Option<i64>,
+    /// So much of what that model saw had changed since they began, in
+    /// millionths of the screen. `None`: nobody can say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<i64>,
 }
 
 /// How it came.
@@ -213,7 +221,8 @@ mod tests {
         r#""did":[{"line":"click 640 212","on":"button \"Reply\"","how":"ok","ms":1104,"#,
         r#""looks":[{"first":80,"last":210,"look":360,"then":0.02}]},"#,
         r#"{"line":"type (9 letters)","how":"error: no_echo","ms":1420}],"#,
-        r#""ended":"stopped by Esc","ms":{"words":310,"request":322,"letters":870,"action":1090,"end":2410}}"#
+        r#""ended":"stopped by Esc","ms":{"words":310,"request":322,"letters":870,"action":1090,"end":2410},"#,
+        r#""talk_ms":2300,"changed":1250}"#
     );
 
     fn entry() -> Entry {
@@ -240,6 +249,8 @@ mod tests {
                 waited: None,
                 end: 2410,
             },
+            talk_ms: Some(2300),
+            changed: Some(1250),
         }
     }
 

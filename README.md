@@ -185,9 +185,10 @@ how you are signed in. Check that the terms of your plan allow it.
   understood, the app in front, what was done, what came of it and how long that
   took. `freefall tried` finds in it what did not work. It never leaves your Mac.
   Of what Freefall typed, and of what you say about a password, a key or a code,
-  it only has the number of letters, and there are no pictures in it. A password
-  that you say without calling it one is in it, unless it was typed into a password
-  field. Turn the record off, and it is deleted.
+  it only has the number of letters. Of the screen it has how much of it changed,
+  and never a picture. A password that you say without calling it one is in it,
+  unless it was typed into a password field. Turn the record off, and it is
+  deleted.
 
 ## Safety
 

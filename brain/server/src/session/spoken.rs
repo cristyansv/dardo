@@ -1,19 +1,22 @@
 //! The order that is under way in a conversation, for the record.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_data::{By, End};
-use freefall_live::{Answer, News, Note, Ordered};
+use freefall_live::{Answer, Eyes, News, Note, Ordered};
 use freefall_speech::is_stop;
 
-use super::trace::{Came, LETTERS, Part, REQUEST, Trace, WORDS};
+use super::trace::{Came, LETTERS, Part, Talk, Trace, WORDS};
 use super::workplace::Workplace;
 
 pub struct Spoken {
     place: Rc<Workplace>,
+    /// Since they began to talk, until all is done. `None`: nobody wants a
+    /// record.
+    talk: RefCell<Option<Talk>>,
     /// They say something, and may go on. It is no order yet.
-    came: Cell<Option<Came>>,
+    came: RefCell<Option<Came>>,
     /// The order under way. It is empty when there is none.
     trace: RefCell<Trace>,
 }
@@ -23,7 +26,8 @@ impl Spoken {
     pub fn new(place: Rc<Workplace>, trace: Trace) -> Spoken {
         Spoken {
             place,
-            came: Cell::default(),
+            talk: RefCell::default(),
+            came: RefCell::default(),
             trace: trace.into(),
         }
     }
@@ -46,17 +50,23 @@ impl Spoken {
         match news {
             News::Talking(true) => {
                 self.came.take();
+                self.talk.replace(self.begins());
                 if self.trace.borrow().is_wordless() {
                     self.ends(End::WentOn);
                 }
             }
-            News::Talking(false) if self.came.get().is_none() => self.came.set(Some(Came::now(self.place.clock))),
+            News::Talking(false) => {
+                self.came
+                    .borrow_mut()
+                    .get_or_insert_with(|| Came::now(self.place.clock));
+            }
             News::Heard { complete: false, .. } => self.marks(WORDS),
             News::Heard {
                 words, complete: true, ..
             } => self.wants(words),
             News::Through => {
                 self.came.take();
+                self.talk.take();
                 self.ends(End::Done);
             }
             _ => {}
@@ -66,12 +76,18 @@ impl Spoken {
     pub fn notes(&self, note: Note<'_>) {
         let trace = self.trace();
         match note {
-            Note::Silent(since) => self.came.set(Some(Came::at(self.place.clock.at(since)))),
+            Note::Silent(since) => {
+                let talk = self.talk.borrow().clone();
+                self.came.replace(Some(Came::said(self.place.clock.at(since), talk)));
+            }
             Note::NotHeard(why) => {
                 self.orders("").fails(why);
             }
-            Note::Asks => self.marks(REQUEST),
-            Note::Writes => self.marks(LETTERS),
+            Note::Asks(shown) => self.times(|came, now| came.asks(shown, now)),
+            Note::Writes => {
+                self.marks(LETTERS);
+                self.trace.borrow().compares();
+            }
             Note::Did(line) => trace.did_itself(line),
             Note::Refused { line, why } => trace.refused(line, why),
             Note::Looked(look) => trace.looked(look),
@@ -108,7 +124,18 @@ impl Spoken {
         if !words.is_empty() {
             came.marks(WORDS, clock.now());
         }
-        self.place.orders(words, By::Voice, came)
+        let trace = self.place.orders(words, By::Voice, came);
+        // The model may have replied before they were through.
+        trace.compares();
+        trace
+    }
+
+    /// Nobody looks at the screen for it while the record is off.
+    fn begins(&self) -> Option<Talk> {
+        let (screen, clock) = (&self.place.screen, self.place.clock);
+        let shown = || Eyes::new(screen.ring.clone(), screen.hold.clone(), clock).look();
+        let is_kept = self.place.traces.is_on();
+        is_kept.then(|| Talk::begins(clock.now(), shown()))
     }
 
     fn ends(&self, how: End) {
@@ -120,12 +147,14 @@ impl Spoken {
     }
 
     fn marks(&self, part: Part) {
-        match self.came.get() {
-            Some(mut came) => {
-                came.marks(part, self.place.clock.now());
-                self.came.set(Some(came));
-            }
-            None => self.trace.borrow().marks(part),
+        self.times(|came, now| came.marks(part, now));
+    }
+
+    /// Of what they say now, or of the order under way.
+    fn times(&self, change: impl FnOnce(&mut Came, f64)) {
+        match self.came.borrow_mut().as_mut() {
+            Some(came) => change(came, self.place.clock.now()),
+            None => self.trace.borrow().times(change),
         }
     }
 }
@@ -135,13 +164,14 @@ mod tests {
     use std::time::Duration;
 
     use freefall_kernel::testing::ScriptedModel;
-    use freefall_kernel::{Config, Look};
+    use freefall_kernel::{Config, Frame, Look};
     use freefall_live::{Desk, Failure};
+    use freefall_picture::Picture;
     use serde_json::json;
     use tokio::time::{Instant, sleep};
 
     use super::*;
-    use crate::session::testing::{World, came};
+    use crate::session::testing::{HEIGHT, WIDTH, World, came};
 
     /// A conversation, and a user who wants a record of it.
     async fn live() -> (World, Rc<dyn Desk>) {
@@ -204,7 +234,7 @@ mod tests {
         after(100).await;
         desk.tell(News::Talking(false));
         desk.tell(heard("Check the box", true));
-        desk.note(Note::Asks);
+        desk.note(Note::Asks(None));
         after(600).await;
         desk.note(Note::Writes);
         let turn = desk.take_turn().unwrap();
@@ -218,7 +248,7 @@ mod tests {
             then: Some(0.0),
         };
         desk.note(Note::Looked(look));
-        desk.note(Note::Asks);
+        desk.note(Note::Asks(None));
         desk.note(Note::Did("wait 5"));
         desk.note(Note::Refused {
             line: "click @t9",
@@ -238,6 +268,99 @@ mod tests {
         let ms = &orders[0].ms;
         assert_eq!((ms.words, ms.request, ms.letters), (Some(350), Some(450), Some(1050)));
         assert_eq!((ms.action, ms.end), (Some(1055), 1355));
+    }
+
+    /// White, but for its upper half.
+    fn picture(width: usize, height: usize, upper: u8) -> Vec<u8> {
+        let half = |level: u8| vec![level; width * height / 2 * 3];
+        let rgb = [half(upper), half(255)].concat();
+        Picture { width, height, rgb }.to_jpeg(80)
+    }
+
+    /// The app sends it.
+    fn shows(world: &World, seq: u32, upper: u8) -> Rc<Frame> {
+        let screen = &world.place.screen;
+        screen.show(seq.into(), seq, &picture(WIDTH, HEIGHT, upper)).unwrap();
+        screen.ring.newest().unwrap()
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn it_says_how_much_of_the_screen_changed_while_they_talked() {
+        let (world, desk) = live().await;
+        let (width, height) = (2 * WIDTH, 2 * HEIGHT);
+        let large = Frame::new(picture(width, height, 0), width as u32, height as u32, 0.0).into();
+        let black = shows(&world, 90, 0);
+        for (n, (shown, replies, changed)) in [
+            (&[Some(&black)][..], true, Some(500_000)),
+            // They go on, and the model is asked again.
+            (&[None, Some(&black)], true, Some(500_000)),
+            (&[Some(&black), None], true, None),
+            (&[Some(&large)], true, None),
+            // Its request may not even be out.
+            (&[Some(&black)], false, None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            shows(&world, 100 + n as u32, 255);
+            desk.tell(News::Talking(true));
+            for shown in shown {
+                after(300).await;
+                desk.note(Note::Silent(Instant::now()));
+                after(100).await;
+                desk.note(Note::Asks(*shown));
+            }
+            desk.tell(heard("Check the box", true));
+            if replies {
+                desk.note(Note::Writes);
+            }
+            // What the model sees later is about what it did.
+            after(50).await;
+            desk.note(Note::Asks(Some(&black)));
+            desk.note(Note::Answered(&given("Checked.")));
+            after(1).await;
+            let order = world.orders().pop().unwrap();
+            assert_eq!(
+                (order.talk_ms, order.changed),
+                (Some(400 * shown.len() as i64), changed),
+                "{n}"
+            );
+        }
+        // The same picture is not even opened.
+        let white = shows(&world, 200, 255);
+        desk.tell(News::Talking(true));
+        desk.note(Note::Silent(Instant::now()));
+        desk.note(Note::Asks(Some(&white)));
+        // It replies before they are through.
+        desk.note(Note::Writes);
+        desk.tell(heard("Check the box", true));
+        desk.note(Note::Answered(&given("Checked.")));
+        after(1).await;
+        // A job has ended, and the model goes on by itself.
+        drop(desk.take_turn().unwrap());
+        desk.note(Note::Asks(Some(&white)));
+        desk.note(Note::Writes);
+        desk.note(Note::Answered(&given("It is ready.")));
+        let orders = world.orders().split_off(5);
+        let talks = orders.iter().map(|order| (order.talk_ms, order.changed));
+        assert_eq!(talks.collect::<Vec<_>>(), [(Some(0), Some(0)), (None, None)]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn nobody_keeps_a_picture_while_the_record_is_off() {
+        let (world, desk) = live().await;
+        let screen = shows(&world, 90, 0);
+        let kept = Rc::strong_count(&screen);
+        for is_on in [false, true] {
+            world.services.record.keep(is_on);
+            desk.tell(News::Talking(true));
+            assert_eq!(Rc::strong_count(&screen), kept + usize::from(is_on));
+        }
+        desk.tell(News::Through);
+        assert_eq!(Rc::strong_count(&screen), kept, "nor when all is done");
+        world.place.screen.held(Some("a password".into())).unwrap();
+        desk.tell(News::Talking(true));
+        assert_eq!(Rc::strong_count(&screen), kept, "nor while the app hides something");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

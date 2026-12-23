@@ -358,7 +358,7 @@ impl Mind {
             let about = [Some(news), Some(about_the_screen(eyes, &limits, is_known)), given];
             let message = about.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
             let timing = StreamTiming::start();
-            tools.note(Note::Asks);
+            tools.note(Note::Asks(limits.shown));
             let stream = model.ask(
                 message.trim_start(),
                 picture.map(std::slice::from_ref).unwrap_or(&[]),
@@ -690,12 +690,12 @@ mod tests {
         let model = ScriptedModel::new(["press tab\nclick @t9\npress enter", "wait 5\nDONE"]);
         answer(&world, &model, "the next one", true).await;
         let expected = [
-            "Asks",
+            "asks with a picture",
             "Writes",
             "Refused { line: \"click @t9\", why: \"unknown ref t9\" }",
             "Refused { line: \"press enter\", why: \"not run: the one before it did not finish\" }",
             "Looked(Look { first: None, last: None, look: 1000, then: None })",
-            "Asks",
+            "asks with a picture",
             "Writes",
             "Did(\"wait 5\")",
             "Answered(Given(\"\"))",
@@ -704,6 +704,7 @@ mod tests {
 
         let model = ScriptedModel::new(["click 5 5\nDONE", "DONE"]);
         answer(&world, &model, "go ahead", false).await;
+        assert_eq!(world.desk.notes.borrow()[0], "asks without a picture");
         let why = "not run: you had no screenshot to point in. Here it is.";
         assert_eq!(
             world.desk.notes.borrow()[2],

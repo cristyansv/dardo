@@ -42,6 +42,8 @@ fn order(at: u64, said: &str, lines: &[Line], ended: End) -> Entry {
             end: 1000,
             ..Times::default()
         },
+        talk_ms: None,
+        changed: None,
     }
 }
 

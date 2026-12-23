@@ -9,8 +9,11 @@ use std::time::{Duration, SystemTime};
 
 use freefall_data::{By, Did, End, Entry, Moment, Record, Times, counted, without_texts};
 use freefall_kernel::clock::seconds;
-use freefall_kernel::{FrameRing, Look, SessionClock};
+use freefall_kernel::job::off_thread;
+use freefall_kernel::{Frame, FrameRing, Look, SessionClock};
 use freefall_lines::Command;
+use freefall_live::VISIBLY;
+use freefall_picture::Gray;
 use freefall_planner::{Ended, Journal, Posted};
 use serde_json::Value;
 use tokio::task::spawn_local;
@@ -35,11 +38,26 @@ pub struct Traces {
 pub struct Trace(Option<Rc<Worker>>);
 
 /// When something was said or typed, and how long each part took from then on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Came {
     /// On the clock of the session.
     at: f64,
     ms: Times,
+    talk: Option<Talk>,
+}
+
+/// From when they began to talk until a model got their words.
+#[derive(Debug, Clone)]
+pub struct Talk {
+    /// On the clock of the session.
+    began: f64,
+    ms: Option<i64>,
+    /// What a model could see when they began, and what it saw with their
+    /// words, until somebody compares the two.
+    before: Option<Rc<Frame>>,
+    after: Option<Rc<Frame>>,
+    /// In millionths of the screen.
+    changed: Option<i64>,
 }
 
 /// One of the [`Times`]. The first time counts.
@@ -81,6 +99,7 @@ impl Came {
         Came {
             at,
             ms: Times::default(),
+            talk: None,
         }
     }
 
@@ -88,14 +107,71 @@ impl Came {
         Came::at(clock.now())
     }
 
+    /// They talked, and fell silent `at` this time.
+    pub fn said(at: f64, talk: Option<Talk>) -> Came {
+        Came { talk, ..Came::at(at) }
+    }
+
     pub fn marks(&mut self, part: Part, now: f64) {
         let ms = self.until(now);
         part(&mut self.ms).get_or_insert(ms);
     }
 
-    fn until(&self, now: f64) -> i64 {
-        ((now - self.at) * 1000.0).round().max(0.0) as i64
+    /// A model gets this now, and sees `shown`.
+    pub fn asks(&mut self, shown: Option<&Rc<Frame>>, now: f64) {
+        if let (Some(talk), None) = (&mut self.talk, self.ms.request) {
+            (talk.ms, talk.after) = (Some(whole(now - talk.began)), shown.cloned());
+        }
+        self.marks(REQUEST, now);
     }
+
+    /// To be compared, but not before the model replies: until then its request
+    /// may not be out.
+    fn screens(&mut self) -> Option<(Rc<Frame>, Rc<Frame>)> {
+        self.ms.letters?;
+        let talk = self.talk.as_mut()?;
+        talk.before.take().zip(talk.after.take())
+    }
+
+    fn until(&self, now: f64) -> i64 {
+        whole(now - self.at)
+    }
+}
+
+impl Talk {
+    /// `before`: what a model could see `at` that time.
+    pub fn begins(at: f64, before: Option<Rc<Frame>>) -> Talk {
+        Talk {
+            began: at,
+            ms: None,
+            before,
+            after: None,
+            changed: None,
+        }
+    }
+}
+
+/// In milliseconds.
+fn whole(seconds: f64) -> i64 {
+    (seconds * 1000.0).round().max(0.0) as i64
+}
+
+/// How much of the screen is another one, in millionths.
+async fn changed(before: &Frame, after: &Frame) -> Option<i64> {
+    if !before.same_size(after) {
+        return None;
+    }
+    let (before, after) = (before.jpeg.clone(), after.jpeg.clone());
+    off_thread(move || {
+        // The app says so when nothing changed.
+        if before == after {
+            return Some(0);
+        }
+        let (before, after) = (Gray::from_jpeg(&before).ok()?, Gray::from_jpeg(&after).ok()?);
+        let share = before.changed(&after, before.whole(), VISIBLY);
+        Some((share * 1e6).round() as i64)
+    })
+    .await
 }
 
 impl Traces {
@@ -108,6 +184,10 @@ impl Traces {
             reacts_within,
             open: RefCell::default(),
         })
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.record.is_on()
     }
 
     /// The user wants this now. `said`: in their words, when they are known.
@@ -173,7 +253,27 @@ impl Trace {
     }
 
     pub fn marks(&self, part: Part) {
-        self.with(|draft, now| draft.came.marks(part, now));
+        self.times(|came, now| came.marks(part, now));
+    }
+
+    pub fn times(&self, change: impl FnOnce(&mut Came, f64)) {
+        self.with(|draft, now| change(&mut draft.came, now));
+    }
+
+    /// Sees how much of the screen changed while they talked. Nobody waits for
+    /// that but the record.
+    pub fn compares(&self) {
+        let Some(worker) = &self.0 else { return };
+        let draft = worker.draft.clone();
+        let Some((before, after)) = draft.borrow_mut().came.screens() else {
+            return;
+        };
+        spawn_local(async move {
+            let changed = changed(&before, &after).await;
+            if let Some(talk) = &mut draft.borrow_mut().came.talk {
+                talk.changed = changed;
+            }
+        });
     }
 
     /// The user was asked about a line, for so many seconds.
@@ -327,6 +427,8 @@ impl Drop for Draft {
             ended: self.ended.unwrap_or(End::Stopped),
             why: self.why.take().map(|why| without_texts(&why, &self.written)),
             ms: self.came.ms,
+            talk_ms: self.came.talk.as_ref().and_then(|talk| talk.ms),
+            changed: self.came.talk.as_ref().and_then(|talk| talk.changed),
         });
     }
 }

@@ -1,7 +1,9 @@
 //! What Live needs from the session it runs in.
 
+use std::rc::Rc;
+
 use freefall_gate::Question;
-use freefall_kernel::Look;
+use freefall_kernel::{Frame, Look};
 use freefall_lines::{Element, Point};
 use freefall_planner::Ended;
 use freefall_protocol::brain::Unread;
@@ -69,8 +71,8 @@ pub enum Note<'a> {
     Silent(Instant),
     /// They have finished, and nobody could read what they said, for this reason.
     NotHeard(&'a str),
-    /// The model is asked now.
-    Asks,
+    /// The model is asked now, and sees this picture.
+    Asks(Option<&'a Rc<Frame>>),
     /// More of its reply is here.
     Writes,
     /// A command was done that is nothing for the app.

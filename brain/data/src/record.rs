@@ -93,6 +93,8 @@ mod tests {
             ended: End::Done,
             why: None,
             ms: Times::default(),
+            talk_ms: None,
+            changed: None,
         }
     }
 

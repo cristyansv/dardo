@@ -237,6 +237,7 @@ impl Desk for FakeDesk {
     fn note(&self, note: Note<'_>) {
         self.notes.borrow_mut().push(match note {
             Note::Silent(since) => format!("silent for {} ms", since.elapsed().as_millis()),
+            Note::Asks(shown) => shown.map_or("asks without a picture", |_| "asks with a picture").into(),
             note => format!("{note:?}"),
         });
     }
