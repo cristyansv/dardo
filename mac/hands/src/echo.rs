@@ -189,10 +189,11 @@ fn shown(field: &Handle) -> Option<String> {
 }
 
 /// Without what a program puts between them so that they fit into its window,
-/// and what a page puts into a line that is empty.
+/// and what stands for nothing: in an empty line of a page, and in an empty cell
+/// of iTerm2.
 pub fn letters(text: &str) -> impl Iterator<Item = char> {
     let is_frame = |letter: &char| ('\u{2500}'..='\u{257f}').contains(letter);
-    let is_nothing = |letter: &char| matches!(letter, '\u{200b}' | '\u{2060}' | '\u{feff}');
+    let is_nothing = |letter: &char| matches!(letter, '\0' | '\u{200b}' | '\u{2060}' | '\u{feff}');
     text.chars()
         .filter(move |letter| !letter.is_whitespace() && !is_frame(letter) && !is_nothing(letter))
 }
@@ -262,6 +263,9 @@ mod tests {
         // It breaks a line where its window ends, and draws a frame around it.
         let text = "Tell me why the build of yesterday took so long";
         let shown = "│ > Tell me why the build of    │\n│   yesterday took so long      │\n╰──────╯";
+        assert_eq!(returns(&mut typed(&[text]), shown, 1), (true, 2, true));
+        // iTerm2 says which of its cells are empty.
+        let shown = "❯ Tell me why the build of\0\0\n\0\0yesterday took so long\0\0";
         assert_eq!(returns(&mut typed(&[text]), shown, 1), (true, 2, true));
         let long = "word ".repeat(200);
         assert!(returns(&mut typed(&[&long]), "> [Pasted text #1 +3 lines]", 2).0);
