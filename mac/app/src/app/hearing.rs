@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use freefall_kernel::egress::gets_words;
+use freefall_kernel::online::OFFLINE;
 use freefall_kernel::{Config, Job};
 use futures_util::StreamExt;
 use futures_util::stream::{once, poll_fn};
 use tokio::sync::mpsc::unbounded_channel;
 
-use super::internet::OFFLINE;
 use super::{App, Errand, then};
 use crate::ports::SpeechModel;
 use crate::view::Download;
@@ -80,7 +80,7 @@ impl App {
     fn downloaded(&mut self, spec: String, done: Result<(), String>) {
         self.errands.cancel(&Errand::Download);
         self.view.speech = self.ports.brains.speech_models();
-        let why = done.err().map(|why| match self.is_online {
+        let why = done.err().map(|why| match self.mind.online.is() {
             true => format!("The speech model did not come: {why}. I try again by myself."),
             false => OFFLINE.into(),
         });

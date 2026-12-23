@@ -32,6 +32,7 @@ may run, and checks what came of it.
    request begins with ("open Notes and ...") opens while Claude reads the rest.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
+   Without internet it is asked once that is back, with all they said until then.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the

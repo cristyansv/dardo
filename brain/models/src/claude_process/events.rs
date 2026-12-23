@@ -22,6 +22,8 @@ const MAX_ERROR: usize = 300;
 pub enum Event {
     /// A turn begins, with every tool off.
     Started,
+    /// The model's message does.
+    Begins,
     Text(String),
     /// The model's message is complete. Only bookkeeping follows.
     Answered,
@@ -43,12 +45,14 @@ pub fn read(line: &Value, timing: &StreamTiming) -> Result<Event, ModelError> {
             Ok(Event::Started)
         }
         Some("stream_event") => {
-            if line["event"]["content_block"]["type"] == "tool_use" {
+            let event = &line["event"];
+            if event["content_block"]["type"] == "tool_use" {
                 return Err(ModelError::other("Claude Code tried to use a tool; the step stops"));
             }
-            Ok(match anthropic::read(&line["event"], timing)? {
+            Ok(match anthropic::read(event, timing)? {
                 Said::Text(text) => Event::Text(text),
                 Said::End => Event::Answered,
+                Said::Nothing if event["type"] == "message_start" => Event::Begins,
                 Said::Nothing => Event::Other,
             })
         }

@@ -88,7 +88,7 @@ impl App {
         let problem = view.problem.as_ref().map(|problem| &problem.notice.short);
         let waits = view.live_waits.as_ref().map(|notice| &notice.short);
         let newer = view.update.as_ref().and_then(Update::release);
-        let internet = if self.is_online {
+        let internet = if self.mind.online.is() {
             "There is internet"
         } else {
             "No internet"

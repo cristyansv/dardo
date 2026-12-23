@@ -94,9 +94,6 @@ struct App {
     /// Of what they said or wrote last.
     tongue: Tongue,
     wants: Wants,
-    /// This Mac has a way to the internet. It shows a moment later that it has
-    /// none.
-    is_online: bool,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
     /// Why Claude Code did not come when they wanted it.
@@ -237,7 +234,6 @@ impl App {
             microphone: None,
             errands: Errands::default(),
             wants: Wants::default(),
-            is_online: true,
             broken: None,
             trouble: None,
             deaf: false,

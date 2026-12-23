@@ -21,6 +21,7 @@ pub mod keyless;
 pub mod language;
 pub mod look;
 pub mod model;
+pub mod online;
 pub mod phrases;
 pub mod price;
 pub mod private;

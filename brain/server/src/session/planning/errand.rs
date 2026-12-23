@@ -75,6 +75,7 @@ impl Planning {
         let errand = Errand {
             model: Box::new(Watched { model, begins }),
             finder: desk.finder(None),
+            online: place.config.online.clone(),
             steps: place.config.most_turns() as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
@@ -137,6 +138,7 @@ mod tests {
     use std::time::Duration;
 
     use freefall_kernel::ModelError;
+    use freefall_kernel::online::OFFLINE;
     use freefall_kernel::testing::{Reply, ScriptedModel};
     use freefall_planner::why_unread;
     use freefall_protocol::Origin;
@@ -216,6 +218,30 @@ mod tests {
             let (told, lines) = first_step(terms, words).await;
             assert!(lines.is_empty() && !told.contains("runs already"), "{words}: {told}");
         }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn without_internet_it_waits_and_makes_room_for_another() {
+        let (world, model) = world("drive", ["press tab\nDONE Sent."]);
+        world.place.config.online.set(false);
+        for words in ["check the box", "and the one below it"] {
+            world.session.planning.begin(typed(words)).await.unwrap();
+            sleep(Duration::from_secs(600)).await;
+        }
+        assert_eq!(
+            (model.turns(), world.app.labels().pop()),
+            (0, Some("Thinking".to_owned()))
+        );
+        assert_eq!(world.app.values("say", "text"), [OFFLINE; 2]);
+        world.place.config.online.set(true);
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!((model.turns(), world.app.lines()), (1, vec!["press tab".to_owned()]));
+        let told = model.prompt(0);
+        assert!(told.contains("[the user asks] and the one below it"), "{told}");
+        assert!(
+            told.contains("another one of theirs that was at work: \"check the box\""),
+            "{told}"
+        );
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

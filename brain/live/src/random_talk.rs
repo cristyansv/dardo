@@ -1,13 +1,15 @@
 //! Random conversations, against the whole of Live. However the user pauses,
-//! goes on and stops: what they say is done once, and after a stop not at all.
+//! goes on and stops, and the internet goes and comes back: what they say is
+//! done once, and after a stop not at all.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::online::Online;
 use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Frame, ModelError, Recognizer, SpeechError, StreamTiming};
+use freefall_kernel::{Conversation, Frame, Job, ModelError, Recognizer, SpeechError, StreamTiming};
 use futures_util::StreamExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::{LocalBoxStream, iter};
@@ -110,9 +112,17 @@ fn command(word: &str) -> String {
     format!("type \"{word}\"")
 }
 
+/// It is never there or gone for long.
+async fn comes_and_goes(online: Online, dice: Dice) {
+    loop {
+        dice.wait(5000).await;
+        online.set(!online.is());
+    }
+}
+
 async fn converse(seed: u64) {
     let (dice, world) = (Dice(Rc::new(Cell::new(seed))), World::new());
-    let (needs_no_model, stops) = (seed % 2 == 1, seed % 4 > 1);
+    let (needs_no_model, stops, loses_internet) = (seed % 2 == 1, seed % 4 > 1, seed % 8 > 3);
     world.desk.takes.set(Duration::from_millis(dice.roll(30)));
     if needs_no_model {
         world.desk.is_harmless.set(true);
@@ -121,6 +131,7 @@ async fn converse(seed: u64) {
     }
     let parts = Parts {
         model: Box::new(Able(dice.clone())),
+        online: world.online.clone(),
         speech: Rc::new(Hears(dice.clone())),
         phrases: Phrases::default(),
         silence: Duration::from_millis(500),
@@ -128,6 +139,7 @@ async fn converse(seed: u64) {
         finder: world.finder(),
     };
     let live = Live::start(parts).await.unwrap();
+    let outages = loses_internet.then(|| Job::spawn(comes_and_goes(world.online.clone(), dice.clone())));
     let hear = async |sound: Vec<i16>| {
         for chunk in sound.chunks(480) {
             live.hear(chunk.into());
@@ -167,6 +179,8 @@ async fn converse(seed: u64) {
         is_stopped &= rest < 500;
     }
     hear(quiet(600)).await;
+    drop(outages);
+    world.online.set(true);
     sleep(Duration::from_secs(20)).await;
     assert_eq!(done(), wanted, "conversation {seed}");
 }

@@ -1,8 +1,8 @@
 //! The internet goes and comes back.
 
-use super::*;
+use freefall_kernel::online::OFFLINE;
 
-const OFFLINE: &str = "No internet. I'll go on when it's back.";
+use super::*;
 
 /// Whether the companion and the icon in the menu bar show that there is none.
 fn shows(world: &World) -> (bool, bool) {
@@ -45,6 +45,17 @@ async fn another_network_is_not_worth_a_word() {
     }
     after(&world, 10_000).await;
     assert_eq!(shows(&world), (false, false));
+}
+
+/// It waits with what they ask for, and does not wait for a moment more.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_brain_knows_it_at_once() {
+    let world = World::hearing().await;
+    let online = world.brains.started()[0].online.clone();
+    for is_there in [false, true] {
+        world.internet(is_there).await;
+        assert_eq!(online.is(), is_there);
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

@@ -4,9 +4,12 @@
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::future::pending;
-use std::mem::take;
+use std::mem::{replace, take};
 use std::rc::Rc;
 
+use freefall_kernel::job::unless;
+use freefall_kernel::model::Cause;
+use freefall_kernel::online::{OFFLINE, Online};
 use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use freefall_planner::{AGAIN, Circles, Round, answer_card};
 use freefall_text::text::prefix;
@@ -43,6 +46,13 @@ const WAIT: &str = "What they say comes next. Reply with exactly: .";
 const NOT_SHOWN: &str = "[Freefall note] What you wrote to the user after that was not shown to them.";
 /// The same, when what it had sent was not read.
 const NOT_TOLD: &str = "What you wrote to them was not shown.";
+/// What it is told of what it reads late.
+pub const WAITED: &str = "[Freefall note] There was no internet until now, so that waited. Do what is still to be \
+                          done of all they asked for; if they changed their mind, follow what they said last. The \
+                          screen may be another one by now.";
+/// What it is told of a reply that ended where the connection did.
+const CUT_OFF: &str = "[Freefall note] The connection was lost, and your reply broke off there. What you wrote to the \
+                       user in it was not shown to them.";
 /// Why, when it says that it is done.
 const DID_NOTHING: &str = "Nothing on the screen changed after your last command: it may have done nothing.";
 /// What the user is told.
@@ -57,6 +67,8 @@ pub struct Mind {
     pub gives_time: Rc<Cell<bool>>,
     pub tools: Tools,
     eyes: Eyes,
+    /// Whether the model can be reached.
+    online: Online,
     /// Replies to one request.
     most_steps: usize,
     /// The reply under way.
@@ -109,6 +121,8 @@ struct Reply {
     done: Option<String>,
     /// It goes on with the request no longer.
     failed: Option<Failure>,
+    /// The connection was lost before its end.
+    is_cut_off: bool,
 }
 
 /// Why a reply was not read to its end.
@@ -134,7 +148,7 @@ struct Limits<'a> {
 }
 
 impl Mind {
-    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, most_steps: usize) -> Mind {
+    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, online: Online, most_steps: usize) -> Mind {
         Mind {
             model,
             history: History::default(),
@@ -142,6 +156,7 @@ impl Mind {
             gives_time: Rc::default(),
             tools,
             eyes,
+            online,
             most_steps,
             reply: RefCell::default(),
             ordered: false,
@@ -155,6 +170,7 @@ impl Mind {
         // Whoever asks it next gets the problem.
         if let Ok(remembers_nothing) = self.model.ready().await
             && talks
+            && self.online.is()
             && self.sight.is_worth_a_look(&self.eyes).await
         {
             self.look_ahead(remembers_nothing).await;
@@ -201,10 +217,10 @@ impl Mind {
             let came = order.run.await;
             self.ordered = false;
             self.tools.note(Note::Ordered(&came));
-            let (note, problem) = match came {
+            let (note, told) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
-                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(News::Says(told.into()))),
-                Ordered::Failed(why) => (format!("That did not work: {why}"), Some(News::Says(why))),
+                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(told.into())),
+                Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
                 Ordered::Unknown { tried, .. } => {
                     if let Some(tried) = tried {
                         self.history.tell(format!("[Freefall note] That did not work: {tried}"));
@@ -213,7 +229,10 @@ impl Mind {
                 }
             };
             self.history.tell(format!("[Freefall note] {note}"));
-            return problem;
+            if !self.history.waits {
+                return told.map(News::Says);
+            }
+            told.iter().for_each(|told| self.tools.say(told));
         }
         self.answer(request, look, sure).await.problem().map(News::Failed)
     }
@@ -254,6 +273,7 @@ impl Mind {
                 self.tools.note(Note::Looked(self.eyes.settled(act).await));
                 look = true;
             }
+            self.wait_for_internet(step == 0, sure).await;
             let frame = self.eyes.look();
             let is_known = match &frame {
                 Some(frame) if step == 0 => self.sight.has(&self.eyes, frame).await,
@@ -278,6 +298,12 @@ impl Mind {
                     self.close("not run: the reply broke off");
                     return Err(problem);
                 }
+            }
+            if self.reply.get_mut().is_cut_off {
+                self.close("");
+                self.history.tell(CUT_OFF);
+                (look, recheck) = (true, true);
+                continue;
             }
             sure.wait().await;
             let not_yet = self.not_yet(acted).await;
@@ -319,6 +345,28 @@ impl Mind {
         Ok(Answer::Unfinished(self.most_steps))
     }
 
+    /// What they asked for stays, and they can say more, or something else.
+    /// `is_new`: nothing was done for it yet, so they hear that it waits.
+    async fn wait_for_internet(&mut self, is_new: bool, sure: &SetOnce<()>) {
+        let is_gone = async {
+            // They may go on, and nothing shows before they have finished.
+            sure.wait().await;
+            self.online.goes().await;
+        };
+        if unless(self.online.comes(), is_gone).await.is_err() {
+            return;
+        }
+        if !replace(&mut self.history.waits, true) && is_new {
+            self.tools.say(OFFLINE);
+        }
+        // A noise breaks nothing off.
+        self.gives_time.set(true);
+        // It stops at what nobody reads any more.
+        let _ = self.model.ready().await;
+        self.online.comes().await;
+        self.gives_time.set(false);
+    }
+
     /// Why the user must not hear yet that something is done or was sent. Only
     /// words wait for that: the commands of the reply have run.
     async fn not_yet(&self, acted: Option<Act>) -> Option<&'static str> {
@@ -350,13 +398,15 @@ impl Mind {
         let tools = &self.tools;
         let reading = async {
             let remembers_nothing = model.ready().await.map_err(Halt::Failed)?;
+            let waited = history.waits.then(|| WAITED.into());
             let news = history.next_message(remembers_nothing);
             let is_known = limits.is_known && !remembers_nothing;
             let picture = limits.shown.filter(|_| !is_known);
             if picture.is_some() || remembers_nothing {
                 sight.gets(picture);
             }
-            let about = [Some(news), Some(about_the_screen(eyes, &limits, is_known)), given];
+            let screen = about_the_screen(eyes, &limits, is_known);
+            let about = [Some(news), waited, Some(screen), given];
             let message = about.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
             let timing = StreamTiming::start();
             tools.note(Note::Asks(limits.shown));
@@ -368,16 +418,30 @@ impl Mind {
             let stream = stream.inspect(|_| tools.note(Note::Writes)).boxed_local();
             read(stream, &limits, reply, commands).await
         };
+        // What was written by the time the connection is lost runs to its end.
+        let is_cut_off = |problem: &ModelError| {
+            let has_begun = !reply.borrow().written.is_empty();
+            !self.online.is() || has_begun && problem.cause == Cause::Network
+        };
+        let reading = async {
+            let read = match unless(self.online.goes(), reading).await {
+                Ok(Err(Halt::Failed(problem))) if is_cut_off(&problem) => None,
+                read => read.ok(),
+            };
+            reply.borrow_mut().is_cut_off = read.is_none();
+            read.unwrap_or(Ok(()))
+        };
         let doer = Doer::new(tools, eyes, &self.gives_time);
         let running = run(queue, &limits, reply, eyes, doer);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
 
-    /// Everything was stopped: how a job ends is no news, and
-    /// no question waits for an answer.
+    /// Everything was stopped: how a job ends is no news, no question waits for
+    /// an answer, and nothing for the internet.
     pub fn let_go(&mut self) {
         self.tools.let_go();
         self.asks = false;
+        self.history.waits = false;
     }
 
     /// Whether a line was under way when the work was dropped.
@@ -637,11 +701,12 @@ mod tests {
     use super::*;
     use crate::desk::News;
     use crate::plan::Plan;
-    use crate::testing::{World, button, marked};
+    use crate::testing::{World, button, marked, view};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
     use freefall_lines::{Area, quote};
     use freefall_planner::{How, Posted};
     use freefall_protocol::brain::Unread;
+    use futures_util::future::join;
     use std::future::pending;
     use std::time::Duration;
     use tokio::time::{Instant, sleep, timeout};
@@ -655,7 +720,13 @@ mod tests {
 
     fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
         let tools = world.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, world.eyes(), STEPS)
+        Mind::new(
+            Box::new(model.clone()),
+            tools,
+            world.eyes(),
+            world.online.clone(),
+            STEPS,
+        )
     }
 
     /// The user said `words`, and has finished.
@@ -1017,6 +1088,121 @@ mod tests {
         assert_eq!(images, 1);
     }
 
+    /// Longer than any reply takes.
+    const AWAY: Duration = Duration::from_secs(600);
+
+    #[tokio::test(start_paused = true)]
+    async fn without_internet_a_request_waits_and_then_sees_the_screen_as_it_is() {
+        let world = World::new();
+        let model = ScriptedModel::new(["press tab\nDONE Done."]);
+        world.online.set(false);
+        let comes_back = async {
+            sleep(AWAY).await;
+            assert_eq!((model.turns(), world.desk.news.take()), (0, vec![says(OFFLINE)]));
+            world.ring.push(view(world.clock.now(), 400, 300, 90));
+            world.online.set(true);
+        };
+        let (ended, ()) = join(answer(&world, &model, "press accept", true), comes_back).await;
+        assert!(matches!(ended, Answer::Given(words) if words == "Done."));
+        assert_eq!(
+            (&*world.desk.lines.borrow(), model.turns()),
+            (&vec!["press tab".into()], 1)
+        );
+        let look = LOOK.replace("320x240", "400x300");
+        assert_eq!(model.prompt(0), format!("press accept\n\n{WAITED}\n\n{look}"));
+    }
+
+    /// A reply that is written in these pieces, one a second.
+    fn written(pieces: &[&str]) -> Script {
+        Script {
+            deltas: pieces.iter().map(|&piece| piece.into()).collect(),
+            between: Duration::from_secs(1),
+            ..Script::default()
+        }
+    }
+
+    /// It gets this reply, and after half a second the internet goes.
+    async fn loses_the_internet(reply: Script, away: Duration) -> (World, Rc<ScriptedModel>) {
+        let world = World::new();
+        // Longer than the reply has left.
+        world.desk.takes.set(Duration::from_secs(4));
+        let model = ScriptedModel::new([reply, "press enter\nDONE Done.".into()]);
+        let goes = async {
+            sleep(Duration::from_millis(500)).await;
+            world.online.set(false);
+            sleep(away).await;
+            world.online.set(true);
+        };
+        join(answer(&world, &model, "fill it in", true), goes).await;
+        (world, model)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_loses_the_internet_goes_on_from_what_it_did() {
+        let long = written(&["press tab\n", "I am at it.\n", "press sp", "ace\nDONE"]);
+        let (world, model) = loses_the_internet(long, AWAY).await;
+        assert_eq!(*world.desk.lines.borrow(), ["press tab", "press enter"]);
+        assert_eq!(*world.desk.news.borrow(), [says("Done.")]);
+        assert_eq!(
+            model.prompt(1),
+            format!("[what came of your commands]\npress tab (ok)\n\n{CUT_OFF}\n\n{WAITED}\n\n{LOOK}")
+        );
+        assert_eq!(model.readied.get(), 3, "nor does it write for nobody meanwhile");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_error_without_internet_is_no_failure() {
+        let failed = Script {
+            error: Some(ModelError::other("no way to it")),
+            ..written(&["press tab\n"])
+        };
+        let (world, model) = loses_the_internet(failed, AWAY).await;
+        assert_eq!(*world.desk.lines.borrow(), ["press tab", "press enter"]);
+        assert!(model.prompt(1).contains(CUT_OFF));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_network_is_not_worth_a_word() {
+        const CHANGES: Duration = Duration::from_millis(1900);
+        let long = written(&["press tab\n", "", "", "press space\nDONE"]);
+        let (world, model) = loses_the_internet(long, CHANGES).await;
+        assert_eq!(*world.desk.lines.borrow(), ["press tab", "press space"]);
+        assert_eq!(model.turns(), 1, "it breaks no reply off");
+
+        let world = World::new();
+        let model = ScriptedModel::new(["DONE Done."]);
+        world.online.set(false);
+        let comes_back = async {
+            sleep(CHANGES).await;
+            assert_eq!(model.turns(), 0);
+            world.online.set(true);
+        };
+        join(answer(&world, &model, "press accept", true), comes_back).await;
+        assert_eq!(*world.desk.news.borrow(), [says("Done.")]);
+        assert_eq!(model.prompt(0), format!("press accept\n\n{LOOK}"));
+    }
+
+    /// It is there again by then, or it was only that connection.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_loses_its_connection_goes_on_at_once() {
+        let world = World::new();
+        let lost = |reply: Script| Script {
+            error: Some(ModelError::network("the connection was lost")),
+            ..reply
+        };
+        let model = ScriptedModel::new([lost(written(&["press tab\n", "press sp"])), "press enter\nDONE".into()]);
+        assert!(answer(&world, &model, "fill it in", true).await.problem().is_none());
+        assert_eq!(*world.desk.lines.borrow(), ["press tab", "press enter"]);
+        assert_eq!(
+            model.prompt(1),
+            format!("[what came of your commands]\npress tab (ok)\n\n{CUT_OFF}\n\n{LOOK}")
+        );
+        // Where nothing came of it, the next one would fail as well.
+        let model = ScriptedModel::new([lost(Script::default())]);
+        assert!(answer(&world, &model, "fill it in", true).await.problem().is_some());
+        assert_eq!(model.turns(), 1);
+    }
+
     /// They talk for a while, and then their words are there.
     async fn talks(world: &World, mind: &mut Mind, words: &str, look: bool, moves: Option<usize>) {
         let _ = timeout(Duration::from_millis(1), mind.rest(true)).await;
@@ -1080,6 +1266,20 @@ mod tests {
         world.push_screen(9.0, Some((200, 90)));
         let _ = timeout(Duration::from_millis(1), mind.rest(true)).await;
         assert_eq!(model.turns(), 6);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_shows_nothing_ahead_without_internet() {
+        let world = World::new();
+        let model = ScriptedModel::new(["DONE"; 9]);
+        let mut mind = mind(&world, &model);
+        talks(&world, &mut mind, "what is this?", true, None).await;
+        for (is_there, turns) in [(false, 1), (true, 2)] {
+            world.online.set(is_there);
+            world.push_screen(1.0, Some((30, 90)));
+            let _ = timeout(Duration::from_millis(1), mind.rest(true)).await;
+            assert_eq!(model.turns(), turns);
+        }
     }
 
     /// It would have pointed at the other one: that has its sign in there.

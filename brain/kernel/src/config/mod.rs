@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::seconds;
 use crate::model::Space;
+use crate::online::Online;
 use crate::phrases::Phrases;
 use address::BASE_URLS;
 pub use address::{is_loopback, is_loopback_url};
@@ -193,6 +194,9 @@ pub struct Config {
     /// heard as one of them. They, too, come only from the app.
     #[serde(skip)]
     pub apps: Words,
+    /// Whether there is internet. The app that starts a brain says it.
+    #[serde(skip)]
+    pub online: Online,
 
     #[serde(skip)]
     pub env: Env,
@@ -248,6 +252,7 @@ impl Default for Config {
                 .collect(),
             phrases: Phrases::default(),
             apps: Words::default(),
+            online: Online::default(),
             env: Env::default(),
             named: BTreeSet::new(),
             notes: vec![],
