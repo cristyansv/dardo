@@ -81,6 +81,8 @@ pub struct FakeMac {
     pub allowed: RefCell<Vec<Permission>>,
     /// Whose settings were opened.
     pub opened: RefCell<Vec<Permission>>,
+    /// The names of the apps on it.
+    pub installed: RefCell<Vec<String>>,
     pub clicks: Cell<u32>,
     pub locked: Cell<bool>,
     /// It has no way to the internet.
@@ -130,6 +132,7 @@ impl FakeMac {
             access: RefCell::default(),
             allowed: RefCell::default(),
             opened: RefCell::default(),
+            installed: RefCell::new(vec!["Chat".into(), "Editor".into()]),
             clicks: Cell::default(),
             locked: Cell::default(),
             offline: Cell::default(),
@@ -211,6 +214,10 @@ impl Mac for FakeMac {
 
     fn open_settings(&self, permission: Permission) {
         self.opened.borrow_mut().push(permission);
+    }
+
+    fn apps(&self) -> Vec<String> {
+        self.installed.borrow().clone()
     }
 
     fn clicks(&self) -> u32 {

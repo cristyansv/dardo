@@ -2250,6 +2250,17 @@ async fn what_the_agent_learned_and_what_it_forgot_is_saved() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_brain_knows_which_apps_there_are() {
+    let world = World::ready().await;
+    let apps = &world.brains.started()[0].apps;
+    assert_eq!(apps.list(), ["Chat", "Editor"]);
+    world.mac.installed.borrow_mut().push("Kiosk".into());
+    world.change(|settings| settings.ask_first = true).await;
+    world.after_sessions(1).await;
+    assert_eq!(apps.list(), ["Chat", "Editor", "Kiosk"], "a new session looks again");
+}
+
+#[tokio::test(flavor = "local")]
 async fn what_cannot_be_saved_is_said() {
     let world = World::ready().await;
     let folder = world.places().folder;

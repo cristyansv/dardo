@@ -26,6 +26,7 @@ pub struct OnDevice {
     store: Store,
     languages: Vec<&'static str>,
     words: Words,
+    apps: Words,
 }
 
 /// What is known of the user before they talk.
@@ -37,6 +38,8 @@ struct Hints {
     languages: Vec<&'static str>,
     /// Their own words, as they write them.
     words: Vec<String>,
+    /// The names of the apps on this computer.
+    apps: Vec<String>,
 }
 
 impl OnDevice {
@@ -46,6 +49,7 @@ impl OnDevice {
             store: Store::new(&config.env),
             languages: language::choose(model, &config.stt_language, &config.env),
             words: config.words.clone(),
+            apps: config.apps.clone(),
         }
     }
 
@@ -53,6 +57,7 @@ impl OnDevice {
         Hints {
             languages: self.languages.clone(),
             words: self.words.list(),
+            apps: self.apps.list(),
         }
     }
 }

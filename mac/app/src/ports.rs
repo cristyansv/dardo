@@ -110,6 +110,9 @@ pub trait Mac {
     /// Those of macOS, where they change it.
     fn open_settings(&self, permission: Permission);
 
+    /// The names of the apps that are on it.
+    fn apps(&self) -> Vec<String>;
+
     /// How many times somebody clicked, in any app, since the Mac started.
     fn clicks(&self) -> u32;
 

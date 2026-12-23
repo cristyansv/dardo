@@ -189,6 +189,10 @@ pub struct Config {
     /// record it, and no file asks for that.
     #[serde(skip)]
     pub phrases: Phrases,
+    /// The names of the apps on this computer: what the user opens or closes is
+    /// heard as one of them. They, too, come only from the app.
+    #[serde(skip)]
+    pub apps: Words,
 
     #[serde(skip)]
     pub env: Env,
@@ -243,6 +247,7 @@ impl Default for Config {
                 .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
                 .collect(),
             phrases: Phrases::default(),
+            apps: Words::default(),
             env: Env::default(),
             named: BTreeSet::new(),
             notes: vec![],

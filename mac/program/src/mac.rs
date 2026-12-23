@@ -93,6 +93,10 @@ impl freefall_app::Mac for Mac {
         permission.open_settings();
     }
 
+    fn apps(&self) -> Vec<String> {
+        freefall_hands::installed_apps()
+    }
+
     fn clicks(&self) -> u32 {
         freefall_system::clicks()
     }

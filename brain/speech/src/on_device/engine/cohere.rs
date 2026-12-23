@@ -167,7 +167,7 @@ impl Engine for Cohere {
             }
             let language = |(code, token): &(&str, usize)| Language {
                 token: *token,
-                orders: OwnWords::orders(&orders(code), &self.pieces),
+                orders: OwnWords::orders(&orders(code, &hints.apps), &self.pieces),
             };
             let known = Known {
                 languages: &prompt.languages.iter().map(language).collect::<Vec<_>>(),

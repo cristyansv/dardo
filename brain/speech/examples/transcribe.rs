@@ -3,15 +3,16 @@
 //!
 //! One line per file: milliseconds, path, text, with a tab between them. A
 //! model on this computer is loaded and warm before the first one. Set
-//! FREEFALL_STT_LANGUAGE to a code such as `es` for one language alone, and
-//! FREEFALL_WORDS to words of your own, with a comma between them.
+//! FREEFALL_STT_LANGUAGE to a code such as `es` for one language alone,
+//! FREEFALL_WORDS to words of your own, and FREEFALL_APPS to the names of apps,
+//! with a comma between them.
 
 use std::error::Error;
 use std::time::Instant;
 
 use freefall_http::Http;
 use freefall_kernel::Config;
-use freefall_kernel::config::Env;
+use freefall_kernel::config::{Env, Words};
 use freefall_speech::make;
 use tokio::runtime;
 
@@ -19,10 +20,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
     let env = Env::from_process();
-    let words = env.get("FREEFALL_WORDS").unwrap_or("");
+    let listed = |name| {
+        let all = env.get(name).unwrap_or("").split(',');
+        Words::from(all.map(str::to_owned).collect::<Vec<_>>())
+    };
     let config = Config {
         stt_language: env.get("FREEFALL_STT_LANGUAGE").unwrap_or("").into(),
-        words: words.split(',').map(str::to_owned).collect::<Vec<_>>().into(),
+        words: listed("FREEFALL_WORDS"),
+        apps: listed("FREEFALL_APPS"),
         env,
         ..Config::default()
     };
